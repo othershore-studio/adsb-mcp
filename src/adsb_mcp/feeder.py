@@ -110,6 +110,10 @@ class Snapshots:
         self._latest: dict[str, Any] | None = None
         self._at = 0.0
 
+    def latest(self) -> dict[str, Any] | None:
+        """The last snapshot fetched, without fetching (for background jobs)."""
+        return self._latest
+
     async def refresh(self) -> dict[str, Any]:
         snap = await self.feeder.fetch()
         self._latest, self._at = snap, time.monotonic()

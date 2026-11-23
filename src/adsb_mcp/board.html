@@ -171,8 +171,11 @@
   // Routes: ICAO codes. A live row's route is the callsign's USUAL route (learned), shown dimmer.
   const ap = c => esc(c || "?");
   const route = (o, d) => (o || d) ? `${ap(o)}–${ap(d)}` : "";
-  const usual = (r, k) => r.usual_route && r.usual_route[k] ? `<span class="sub">${ap(r.usual_route[k])}</span>` : "";
-  const usualRoute = r => r.usual_route ? `<span class="sub">${route(r.usual_route.origin, r.usual_route.destination)}</span>` : "";
+  // Learned (usual_route, from what was flown) wins; else the scheduled route (VRS), marked with a dot.
+  const usual = (r, k) => r.usual_route && r.usual_route[k] ? `<span class="sub">${ap(r.usual_route[k])}</span>`
+    : r.scheduled_route && r.scheduled_route[k] ? `<span class="sub">${ap(r.scheduled_route[k])}·</span>` : "";
+  const usualRoute = r => r.usual_route ? `<span class="sub">${route(r.usual_route.origin, r.usual_route.destination)}</span>`
+    : r.scheduled_route ? `<span class="sub">${esc(r.scheduled_route.route)}·</span>` : "";
 
   // column: [header, cell(row) -> html, className]
   const COLS = {
@@ -270,7 +273,7 @@
         document.getElementById("icao").textContent = d.airport?.icao || "ADS-B";
         document.getElementById("name").textContent = d.airport?.name || "";
         document.title = `${d.airport?.icao || "ADS-B"} · ${T.arr}`;
-        document.getElementById("foot1").textContent = T.foot;
+        document.getElementById("foot1").textContent = [T.foot, ...(d.credits || [])].join(" · ");
         document.getElementById("foot2").textContent = `${T.rad} ${d.radius_km} km · ${d.tz}`;
         render(d);
         tick();

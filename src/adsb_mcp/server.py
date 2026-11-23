@@ -24,6 +24,7 @@ from mcp.types import TextContent, ToolAnnotations
 from .config import Settings
 from .feeder import FeederClient, FeederError, Snapshots, bearing_deg, haversine_km
 from .enrich import airport, airport_sql, enrichment_status, lookup_state, usual_route
+from .schedule import CREDIT as SCHEDULE_CREDIT, schedule_status, scheduled_route
 from .store import get_meta
 
 INSTRUCTIONS = """\
@@ -45,6 +46,10 @@ usually ends before the runway), go_around, departure or overflight; go_arounds 
 Three different "most common" questions: airframe (hex/registration — the physical aircraft), callsign
 (the route/service), type (the model).
 
+`scheduled_route` (when enabled) is the PLANNED route of a callsign from Virtual Radar Server's
+crowd-sourced schedule data: `arriving_from` / `departing_to` around this airport, or `legs` +
+`plausible` when the route doesn't touch it. Good for scheduled passenger flights, weak on cargo and
+charters, can be stale — prefer what was observed (usual_route / origin / destination) when they differ.
 ADS-B carries no route — only what the aircraft transmits. When the operator enables enrichment, past
 passes get origin/destination airports (ICAO codes, from OpenSky, learned the day after), and live aircraft
 carry `usual_route`: where that callsign has usually flown (`seen` of `of` past passes) — a strong hint,
@@ -174,6 +179,8 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
             for a in acs:
                 if r := usual_route(conn, a.get("callsign"), settings):
                     a["usual_route"] = r
+                if s := scheduled_route(conn, a.get("callsign"), settings):
+                    a["scheduled_route"] = s
         finally:
             conn.close()
         return acs
@@ -299,6 +306,8 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
                                 "last_poll_status": get_meta(conn, "last_poll_status")}
         if settings.enrichment_enabled or get_meta(conn, "opensky_last_run_utc"):
             info["enrichment"] = enrichment_status(conn, settings)
+        if settings.schedule_enabled or get_meta(conn, "schedule_last_run_utc"):
+            info["scheduled_routes"] = schedule_status(conn, settings)
         ok = info["last_poll_ok_utc"]
         if info["enabled"] and ok:
             lag = time.time() - datetime.fromisoformat(ok.replace("Z", "+00:00")).timestamp()
@@ -451,10 +460,12 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
             passes = [_pass_row(r) for r in conn.execute(
                 f"SELECT * FROM passes WHERE {where} ORDER BY first_seen DESC LIMIT ?", (*args, limit))]
             usual: dict[str, Any] = {}
+            sched: dict[str, Any] = {}
             for p in passes:
                 cs = p["callsign"]
                 if cs and cs not in usual:
                     usual[cs] = usual_route(conn, cs, settings)
+                    sched[cs] = scheduled_route(conn, cs, settings)
                 u = usual.get(cs)
                 if (u and p["route_source"] and u["seen"] >= RELIABLE_SEEN and u["seen"] / u["of"] >= RELIABLE_SHARE
                         and (p["origin"], p["destination"]) != (u["origin"], u["destination"])):
@@ -463,6 +474,7 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
                           "seen_before": summary["n"] > 0, "total_passes": summary["n"],
                           "first_seen": _local(summary["f"]), "last_seen": _local(summary["l"]),
                           "airframes": airframes, "usual_routes": {k: v for k, v in usual.items() if v},
+                          "scheduled_routes": {k: v for k, v in sched.items() if v},
                           "passes": passes, "recorder": _recorder(conn)})
         finally:
             conn.close()

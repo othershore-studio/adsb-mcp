@@ -150,6 +150,54 @@ To build (in this order; check against the 27 Oct data):
 
 ## Backlog
 
+- **BUILT 2026-11-22: `scheduled_route`** (`schedule.py`, `ADSB_SCHEDULED_ROUTES`). Still open: compare
+  scheduled vs observed (OpenSky) to flag diversions; measure how many live aircraft get a usual / scheduled
+  / no route. The same upstream repo (vradarserver/standing-data, CC0) also has **airlines** (ICAO↔IATA —
+  use it for the IATA flight-number search), airports, aircraft, code-blocks (ICAO address ranges →
+  country / military), model-type and registration-prefixes.
+- **Scheduled routes from VRS standing-data — the best route source found so far** (2026-11-22). The
+  adsb.lol `api` repo is archived (Aug 2026; the service still runs), but its route data is published
+  separately: `https://vrs-standing-data.adsb.lol/` mirrors https://github.com/vradarserver/standing-data
+  (crowd-sourced via Virtual Radar Server's SDM site), **CC0 upstream and mirror** — no restrictions, so it
+  also settles the old "redistribution limits" worry (that was adsbdb's own claim). Updated hourly.
+  - Access: per callsign `https://vrs-standing-data.adsb.lol/routes/{first 2 letters}/{CALLSIGN}.json`, or
+    the whole `routes.csv` (~18.8 MB, ~630k routes: Callsign, Code, Number, AirlineCode, AirportCodes).
+  - **Tested on 18 callsigns we know:** right for scheduled passenger flights, including ones OpenSky never
+    gets — **LNE1397 = SEQM-SECO (Coca)**, AAL833 KMIA-SEQM, AVA108 SEQM-SKBO, DAL632 SEQM-KATL, CMP152
+    MPTO-SEQM, GLG1607 SECU-SEQM, LAN710 SCEL-SKBO; multi-leg strings too (KLM751 EHAM-SEQM-SEGU-EHAM,
+    LRC646 SAEZ-SEQM-MROC, UAE9915 OMDW-LEZG-MMSM-SEQM). **Weak on cargo** (GTI8050 / QTR8157 listed without
+    UIO; ABX6012 missing) and some numbers missing (LNE1423, IBE0137, AEA039).
+  - It's the **planned** route, live: complements OpenSky (**observed**, next day). Shape: `scheduled_route`
+    beside `usual_route`; pick the leg that touches our airport from multi-leg strings; plausibility check
+    (does the route pass near our area?) before showing it. Scheduled vs observed disagreeing = a
+    diversion / unscheduled landing worth flagging.
+  - Good-citizen: per-callsign JSON for live aircraft, cached a day (~100 small requests/day), rather than
+    the 18.8 MB CSV daily — measure which is lighter. Credit "VRS standing data" on the board.
+- **adsb.lol, evaluated 2026-11-22** (spec at `https://api.adsb.lol/api/openapi.json`, v0.0.2):
+  - **Licence: ODbL** for the API and all data it publishes (same as OpenStreetMap): storing and reuse
+    allowed with attribution; a derived database that's made public is share-alike.
+  - **Quotas:** no key 500 requests/day per IP; a **feeder key is free: 7,200/day + 20 GB/month + the raw
+    readsb re-api** (earned — Daniel feeds adsb.lol). 429 + `Retry-After` when over. Key in `x-api-key`.
+  - **Route lookup:** `POST /api/0/routeset` with `{"planes": [{"callsign", "lat", "lng"}]}` — marked
+    **free (not metered)**; position disambiguates reused callsigns. **Untested in practice:** every call
+    from the dev machine returned `201` with an empty body, including the docs' own example (JBU1942) —
+    either the service doesn't answer automated clients right now, or the office TLS proxy breaks POSTs
+    (GETs worked). **Re-tested with the proxy off (same day): still `201`, empty** — so it's the service,
+    not the network. Don't build on it; ask adsb.lol (their GitHub / Discord) whether routeset is meant for
+    API clients or needs the feeder key, then re-test with the key.
+  - Also there: `/v2/callsign|hex|reg|type|mil|sqk|point/...` (live positions, metered), `/1/trace/...`
+    (tracks), `/api/0/airport/{icao}`. Live positions beyond our range could put inbound arrivals on the
+    board early — but that's no longer only our own data, so keep it a separate, labelled tier.
+  - If routeset works: use it **live** for aircraft with no `usual_route` (OpenSky is next-day only), once
+    per callsign per day, cached; tools reading the cache stay `openWorld=false`. Credit "ADSB.lol (ODbL)"
+    on the board footer next to the METAR credit.
+- **FlightAware AeroAPI as a live enrichment** (Daniel, 2026-11-22: "can get away with not many calls if
+  done properly"). Pay-per-query; **feeders get $10/month free usage** ($5 otherwise); Personal licence =
+  an individual's own use → keep its data **off the open board**, and check the licence on storing before
+  accumulating. Plan: only live aircraft with no usual route (and only if adsb.lol's routeset can't answer),
+  once per callsign per day, with a **hard monthly spend cap under the free credit** (count calls locally;
+  stop at the cap). First measure how many live aircraft per day lack a usual route — that sets the budget.
+
 - **Search by IATA flight number** (Daniel, 2026-11-22) — aircraft broadcast the ICAO callsign (LNE1397), but
   people and consumer sites use the IATA flight number (XL1397). Add an ICAO↔IATA airline table (LNE↔XL,
   LAN↔LA, AVA↔AV, CMP↔CM, AAL↔AA, IBE↔IB, KLM↔KL, …) so `find_aircraft` / `aircraft_history` accept either,

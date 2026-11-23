@@ -57,6 +57,8 @@ uv run pytest                # no network: the feeder is faked
 | `ADSB_OPENSKY_CLIENT_ID` / `ADSB_OPENSKY_CLIENT_SECRET` | — | OpenSky API client (OAuth2). Both set + the recorder on = route enrichment. **Secret: from the environment only.** |
 | `ADSB_OPENSKY_DAILY_CREDITS` | `3000` | Most OpenSky credits the server spends per UTC day (a past-day lookup costs ~30). |
 | `ADSB_OPENSKY_RESERVE` | `1000` | Stop for the day when OpenSky reports fewer credits left than this. |
+| `ADSB_SCHEDULED_ROUTES` | `false` | `true` = look up the planned route of callsigns the receiver saw (VRS standing data, CC0), at most once a day each. Needs the recorder. |
+| `ADSB_SCHEDULE_URL` | `https://vrs-standing-data.adsb.lol` | Where the per-callsign route files are served. |
 | `ADSB_TZ` | `UTC` | IANA zone for local times and hour-of-day stats (e.g. `Europe/London`). |
 
 ## History: passes
@@ -123,6 +125,22 @@ flight), or is still `pending`; `recorder.enrichment.last_7_days` counts each.
 
 With enrichment on, the **server contacts OpenSky**; the MCP tools themselves still only read the local
 store. Using OpenSky data is subject to [OpenSky's terms](https://opensky-network.org/about/terms-of-use).
+
+## Scheduled routes (optional)
+
+OpenSky tells you where a flight actually went, the day after. For a flight in the air **now**, the server
+can also show its **planned** route from [Virtual Radar Server](https://www.virtualradarserver.co.uk)'s
+standing data: routes that VRS users submit and correct, published as public domain (CC0) and served per
+callsign by [adsb.lol](https://vrs-standing-data.adsb.lol/). Set `ADSB_SCHEDULED_ROUTES=true`.
+
+Live aircraft and history then carry a `scheduled_route`: the full route (e.g. `EHAM-SEQM-SEGU-EHAM`, also
+in IATA codes), the legs around your airport (`arriving_from` / `departing_to`, with city names), or — for
+a route that doesn't touch your airport — its legs and whether it plausibly passes near you. The board shows
+it when nothing better is known, marked with a small dot, and credits it in the footer.
+
+It's strongest for scheduled passenger flights and weak on cargo and charters, and schedules can be stale,
+so the observed route (OpenSky) wins when the two disagree. Only callsigns your receiver saw are looked up,
+each at most once a day (unknown ones too), with a pause between requests and a back-off on errors.
 
 ## Flight board
 

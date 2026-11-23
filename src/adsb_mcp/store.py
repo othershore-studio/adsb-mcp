@@ -64,6 +64,17 @@ CREATE TABLE IF NOT EXISTS opensky_lookups (
     PRIMARY KEY (hex, day)
 );
 
+-- Scheduled routes (VRS standing data, CC0): one row per callsign, re-checked daily. status: ok | missing
+-- (404: the schedule doesn't know it) | error. Kept separately from passes: it's what's PLANNED, not seen.
+CREATE TABLE IF NOT EXISTS scheduled_routes (
+    callsign      TEXT PRIMARY KEY,
+    status        TEXT NOT NULL,
+    airport_codes TEXT,               -- e.g. EHAM-SEQM-SEGU-EHAM
+    iata_codes    TEXT,
+    airports_json TEXT,               -- {icao: {name, iata, location, lat, lon}}
+    fetched_at    REAL NOT NULL
+);
+
 -- Recorder health: last poll time / status (so a stale recorder is visible, never silent).
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,

@@ -127,6 +127,13 @@ and public). The star query: *"¿qué avión es ese?"*
   PII rule). ≥ 360° within 15 km — 40 km if the pass reached ≥ 150 kt (`max_gs_kt`; a 737's flypast laps
   over the city range far wider than a helicopter's) → `loitering`, which also stops the go-around rule (measured: a Grob
   G 120TP training session was recorded as 4 go-arounds; the test recreates the shape — 5 under the old rule).
+- **Two route sources, labelled, never merged**: OpenSky = what was FLOWN (observed, next day);
+  VRS standing data = what's PLANNED (live; CC0, crowd-sourced, via adsb.lol's GitHub Pages mirror —
+  adsb.lol's own `routeset` API returned empty bodies, and its repo is archived). `scheduled_route` sits
+  beside `usual_route`; the board prefers learned over scheduled and marks scheduled with a dot. Off by
+  default (`ADSB_SCHEDULED_ROUTES`); only callsigns we saw, once a day each incl. 404s, `MAX_PER_RUN`,
+  pause between requests, back-off on 429/5xx; callsigns validated `[A-Z0-9]{3,8}` before they touch a
+  URL. Measured: right for passenger schedules (LNE1397 UIO→Coca, which OpenSky never gets), weak on cargo.
 - **Friendly names come from the feeder, not an outside API.** readsb's database (`--db-file-lt`) supplies
   `desc` / `ownOp` / `year`; they're kept per pass and shown by the tools. `ownOp` can be a private owner's
   name, so it stays off the open board.
@@ -139,7 +146,8 @@ and public). The star query: *"¿qué avión es ese?"*
 normalize aircraft.json, haversine/bearing, `Snapshots` cache — the MockTransport target), `passes.py`
 (`Tracker`: snapshots → passes + arrival heuristics; `poll_once`), `store.py` (SQLite schema, WAL, meta),
 `server.py` (tools + `BearerAuth`), `board.py` + `board.html` (the FIDS board), `enrich.py` (OpenSky client,
-`enrich_once`, `usual_route`), `__init__.py` (`main()`, the recorder + enrichment loops). `store.py` also
+`enrich_once`, `usual_route`), `schedule.py` (VRS scheduled routes: cache, fetcher, leg + plausibility),
+`__init__.py` (`main()`, the recorder + enrichment + schedule loops). `store.py` also
 migrates older files (`MIGRATIONS`: columns added after the first release).
 
 ## Tests
@@ -157,3 +165,5 @@ migrates older files (`MIGRATIONS`: columns added after the first release).
 - `tests/test_enrich.py` — against a fake OpenSky: one call per airframe-day + time matching, nothing before
   the nightly batch, empty → retry → give up, 429 pause, daily cap, reserve, token refresh, migration of a
   first-release store; usual / unusual route in the tools, `group_by=route`, the board.
+- `tests/test_schedule.py` — against a fake VRS server: cache + daily re-check, unknown callsigns cached,
+  back-off, unsafe callsigns never reach a URL, legs around the airport, plausibility, tools + board credit.

@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import logging
 import sys
+import time
 
 from .config import Settings
 
@@ -43,6 +44,29 @@ async def _enrich_loop(settings: Settings) -> None:
         await asyncio.sleep(ENRICH_EVERY_S)
 
 
+async def _schedule_loop(settings: Settings, snapshots) -> None:
+    import httpx
+
+    from .schedule import RUN_EVERY_S, refresh
+    from .store import connect
+
+    conn = connect(settings.db_path)
+    http = httpx.AsyncClient(timeout=20, headers={"User-Agent": "adsb-mcp (scheduled routes, daily cache)"})
+    log.info("scheduled routes on (VRS standing data): callsigns we saw, each at most once a day")
+    await asyncio.sleep(30)
+    while True:
+        try:
+            snap = snapshots.latest()
+            live = {a["callsign"] for a in (snap or {}).get("aircraft", []) if a.get("callsign")}
+            recent = {r[0] for r in conn.execute(
+                "SELECT DISTINCT callsign FROM passes WHERE callsign IS NOT NULL AND last_seen >= ?",
+                (time.time() - 86400,))}
+            await refresh(settings, conn, http, live | recent)
+        except Exception:  # keep serving even if a run blows up
+            log.exception("scheduled-route run failed")
+        await asyncio.sleep(RUN_EVERY_S)
+
+
 async def _serve(settings: Settings, transport: str, host: str, port: int) -> None:
     from .board import Board
     from .feeder import FeederClient, Snapshots
@@ -64,6 +88,8 @@ async def _serve(settings: Settings, transport: str, host: str, port: int) -> No
         tasks.append(asyncio.create_task(_poll_loop(replace(settings, poll_seconds=poll_s), snapshots)))
         if settings.enrichment_enabled:
             tasks.append(asyncio.create_task(_enrich_loop(settings)))
+        if settings.schedule_enabled:
+            tasks.append(asyncio.create_task(_schedule_loop(settings, snapshots)))
     elif settings.enrichment_enabled:
         log.warning("OpenSky credentials are set but the recorder is off: enrichment needs recorded passes")
 

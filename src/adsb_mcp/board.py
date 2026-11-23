@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .config import Settings
 from .enrich import airport, usual_route
+from .schedule import CREDIT as SCHEDULE_CREDIT, scheduled_route
 from .feeder import FeederError, Snapshots, bearing_deg, haversine_km
 from .passes import LANDED_KM, airport_frame, climbing_out, fresh_position, on_approach
 
@@ -104,6 +105,7 @@ def build_board(settings: Settings, snap: dict[str, Any], conn: sqlite3.Connecti
         return {"hex": a["hex"], "callsign": a["callsign"], "type": a["type"], "registration": a["registration"]}
 
     overhead, arrivals, departures, live_hex = [], [], [], set()
+    credits: set[str] = set()
     for a in snap["aircraft"]:
         if not fresh_position(a):
             continue
@@ -140,6 +142,17 @@ def build_board(settings: Settings, snap: dict[str, Any], conn: sqlite3.Connecti
                              if u and u["seen"] >= 2 and u["seen"] / u["of"] >= 0.6 else None)
             if cache[cs]:
                 r["usual_route"] = cache[cs]
+            if cs and f"s:{cs}" not in cache:
+                s = scheduled_route(conn, cs, settings)
+                cache[f"s:{cs}"] = None if not s or not s["plausible"] else {
+                    "origin": (s.get("arriving_from") or {}).get("icao"),
+                    "destination": (s.get("departing_to") or {}).get("icao"),
+                    "origin_city": (s.get("arriving_from") or {}).get("city"),
+                    "destination_city": (s.get("departing_to") or {}).get("city"),
+                    "route": s["route"]}
+            if cs and cache.get(f"s:{cs}"):
+                r["scheduled_route"] = cache[f"s:{cs}"]
+                credits.add(SCHEDULE_CREDIT)
     overhead.sort(key=lambda r: r["distance_km"])
     arrivals.sort(key=lambda r: (r["eta_min"] is None, r["eta_min"] or 0, r["distance_km"]))
     departures.sort(key=lambda r: r["distance_km"])
@@ -168,7 +181,7 @@ def build_board(settings: Settings, snap: dict[str, Any], conn: sqlite3.Connecti
             "airport": {"icao": settings.airport_icao, "name": settings.airport_name},
             "arrivals_enabled": settings.arrivals_enabled, "radius_km": settings.pass_radius_km,
             "recording": conn is not None, "overhead": overhead[:OVERHEAD_MAX], "arrivals": arrivals,
-            "departures": departures, "recent": recent}
+            "departures": departures, "recent": recent, "credits": sorted(credits)}
 
 
 class Board:
