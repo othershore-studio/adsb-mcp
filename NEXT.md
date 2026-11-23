@@ -155,6 +155,11 @@ To build (in this order; check against the 27 Oct data):
   / no route. The same upstream repo (vradarserver/standing-data, CC0) also has **airlines** (ICAO↔IATA —
   use it for the IATA flight-number search), airports, aircraft, code-blocks (ICAO address ranges →
   country / military), model-type and registration-prefixes.
+- **routes.csv fallback for scheduled routes** (Daniel, 2026-11-22) — VRS is user-contributed and could
+  disappear. Today there are three copies (VRS site, `vradarserver/standing-data` on GitHub, adsb.lol's
+  mirror), `ADSB_SCHEDULE_URL` can be repointed, and our cache keeps everything already looked up. Add: a
+  monthly download of the full `routes.csv` (~19 MB) from the GitHub repo into `/data`, used when the
+  per-callsign lookup fails. CC0, so keeping and using a copy is allowed; once a month is a negligible load.
 - **Scheduled routes from VRS standing-data — the best route source found so far** (2026-11-22). The
   adsb.lol `api` repo is archived (Aug 2026; the service still runs), but its route data is published
   separately: `https://vrs-standing-data.adsb.lol/` mirrors https://github.com/vradarserver/standing-data
