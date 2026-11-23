@@ -150,6 +150,24 @@ To build (in this order; check against the 27 Oct data):
 
 ## Backlog
 
+- **Search by IATA flight number** (Daniel, 2026-11-22) — aircraft broadcast the ICAO callsign (LNE1397), but
+  people and consumer sites use the IATA flight number (XL1397). Add an ICAO↔IATA airline table (LNE↔XL,
+  LAN↔LA, AVA↔AV, CMP↔CM, AAL↔AA, IBE↔IB, KLM↔KL, …) so `find_aircraft` / `aircraft_history` accept either,
+  and results can show `flight_iata`. Candidate source: OpenFlights airlines list (ODbL) — check its
+  coverage of the regional carriers seen here, or ship a small table of those. Caveat: the digits usually but
+  not always match (LATAM yes; some airlines use different callsigns), so label it as derived.
+- **Make recorder downtime visible in the data** (Daniel, 2026-11-22) — the server was off ~12 Nov evening →
+  15 Nov 01:11, and in the history that looks the same as two days with no traffic. Have the recorder log its
+  own gaps (last good poll → first good poll after a restart or outage, in `meta` or a small table), and
+  have history results that cover a gap say so ("no data 12–15 Nov"). Fail loud, per the standard.
+  Out of scope here: alerting on a down server is a lab concern (homelab repo), not this repo.
+
+- **"First time seen here"** (Daniel, 2026-11-08) — flag the first pass ever of an aircraft type, for a
+  highlight on the board and a Home Assistant notification. Wish list: 777-9 (B779), 737 MAX 10 (B3XM),
+  A350F (code to confirm). A brand-new type may not be in the feeder's database yet and would arrive with a
+  blank `type`, so also consider an alert list of watched types and a "new airframe, no type" case. The
+  store already has the history to answer it; no new data needed.
+
 - **METAR for the airport** (Daniel, 2026-11-08) — https://datamask.org/api-docs, reviewed 2026-11-08.
   Open rather than earned: no key, limits unenforced ("please be reasonable"), but open only on good behaviour.
   - `GET /api/v1/metar/{icao}` (raw + decoded, incl. QNH and flight category), `/taf/{icao}` (raw only),
