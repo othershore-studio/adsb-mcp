@@ -48,6 +48,20 @@ aliases (SEHI / SEAS), and distinct lookup states. Still open:
   (ABX / LCO / LTG / GTI / LAE B763 / B744, a new flight number each trip) and GLG 16xx numbers. A
   per-callsign `usual_route` can never cover them.
 
+### Two weeks to 6 Dec, measured (2026-12-06)
+
+2,577 passes / 497 airframes (server moved hosts ~6 Dec without a gap). Departures 1,083 ≈ presumed
+arrivals 1,049; overflights 427; 13 loitering; 4 go-arounds. OpenSky ~40 % no_match (was 51 %).
+Scheduled routes: 387 callsigns known, 266 not (~59 %).
+- **False go-around fixed**: LNE1445 (UIO→Lima, scheduled SEQM-SPJC) came out `go_around` on 5 Dec with
+  the same climb as the days it was a departure. A departure can no longer count a go-around; past ones on
+  a flight that began here read as `departure` once OpenSky confirms the origin. **The other 3 go-arounds
+  (25 Nov – 5 Dec) are unchecked** — no outcome filter in the tools; worth adding (`only="go_around"`?).
+- Military / state: FAE051 (E135, 12 passes), FAE052 / FAE001 (Falcon 7X, and FAE001 also on an E135 —
+  the presidential callsign moves between airframes), FAE002, FAE1031 (C-295), AEE301 / AEE472, IGM628,
+  PAT007 (US Army C560), SHARK39 (C-130J). Civil helicopters: HC-CZM (B407), HC-CVK / HC-CZY (B505), HC-CRE.
+- Rare: a 747-300 (3 Dec 20:52), a C-130J, a HondaJet, a PC-24, a Global 7500 and a SeaRey amphibian.
+
 ### Week of 1–7 Nov, measured (2026-11-07)
 
 1,301 passes / 322 airframes. The previous-day window works (AAL833 MIA→UIO now matched: usual route

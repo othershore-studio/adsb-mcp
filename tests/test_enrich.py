@@ -319,3 +319,16 @@ def test_overflights_are_corrected_by_the_route_on_read(settings, monkeypatch):
     assert "outcome_corrected" not in _call(s, "aircraft_history", {"query": "UAL1004"})["passes"][0]
     counts = {r["outcome"]: r["passes"] for r in _call(s, "traffic_stats", {"group_by": "outcome"})["rows"]}
     assert counts == {"arrival_presumed": 1, "departure": 1, "overflight": 2}
+
+
+def test_a_past_false_go_around_reads_as_a_departure(settings):
+    conn = connect(settings.db_path)
+    add_pass(conn, "e8027e", "LNE1445", DAY0 + 3600, DAY0 + 4100, "go_around")   # recorded before the fix
+    add_pass(conn, "e80555", "AAL833", DAY0 + 7200, DAY0 + 7700, "go_around")    # a real one, arriving
+    fake = FakeOpenSky({"e8027e": [flight("LNE1445", "SEQM", "SPJC", DAY0 + 3500, DAY0 + 9000)],
+                        "e80555": [flight("AAL833", "KMIA", "SEQM", DAY0, DAY0 + 7800)]})
+    run(settings, fake)
+    assert _call(settings, "aircraft_history", {"query": "LNE1445"})["passes"][0]["outcome_corrected"] == "departure"
+    assert "outcome_corrected" not in _call(settings, "aircraft_history", {"query": "AAL833"})["passes"][0]
+    counts = {r["outcome"]: r["passes"] for r in _call(settings, "traffic_stats", {"group_by": "outcome"})["rows"]}
+    assert counts == {"departure": 1, "go_around": 1}

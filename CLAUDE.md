@@ -55,7 +55,8 @@ and public). The star query: *"¿qué avión es ese?"*
   HC-CTX `no_match` daily). Nearest leg wins, so a round trip under one callsign gets the right one.
   `route_gap_s` keeps the gap (or the nearest flight's, on no_match) so this stays measurable.
 - **Outcomes are corrected on read, never rewritten**: an observed `overflight` whose (aliased) OpenSky
-  route began / ended at the airport reads as `departure` / `arrival_presumed` (`outcome_corrected`,
+  route began / ended at the airport reads as `departure` / `arrival_presumed`, and an observed `go_around`
+  on a flight that began here reads as `departure` (`outcome_corrected`,
   `outcome_basis`; `traffic_stats(group_by="outcome")` counts the corrected value). The stored `outcome` is
   what the receiver saw.
 - **Lookup state is explicit**: `route_lookup` = matched | no_match | pending, and `last_7_days` counts,
@@ -91,6 +92,8 @@ and public). The star query: *"¿qué avión es ese?"*
   before the runway. An aircraft lost **on approach** is held open `ADSB_ARRIVAL_GRACE_SECONDS` and closes
   as `arrival_presumed`; seen on the ground → `arrival`; go-arounds are counted. Heuristics are in the
   `passes.py` docstring — simple on purpose; tune the constants there, with a test, if real data disagrees.
+  A pass that began as a departure never counts a go-around (measured: LNE1445 UIO→Lima, 5 Dec, one
+  descending reading early in the climb armed the approach rule).
   Needs the airport position **and** elevation (`ADSB_AIRPORT_ELEV_FT`); otherwise outcome is null.
 - **A failed poll is not absence.** `poll_once` touches no pass when the fetch fails, so a feeder outage
   never closes or splits passes. Open passes are **written through** every tick (`open=1`), so a restart

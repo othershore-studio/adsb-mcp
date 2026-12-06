@@ -410,3 +410,14 @@ def test_friendly_name_operator_and_year_from_the_feeder(settings, monkeypatch):
     monkeypatch.setattr(feeder_mod.httpx, "AsyncClient", lambda **kw: real(
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"now": 1, "aircraft": [raw]})), **kw))
     assert _call(settings, "find_aircraft", {"query": "CMP"})["aircraft"][0]["description"] == "BOEING 737-800"
+
+
+def test_a_departure_never_counts_a_go_around(settings):
+    # LNE1445, 5 Dec: climbing out, one descending reading early in the climb, then on up — not a go-around.
+    tr = Tracker(settings, connect(settings.db_path))
+    run(tr, snap(1000, ac("e8027e", 4, 9300, 1800, flight="LNE1445")),        # departure: low, near, climbing
+        snap(1015, ac("e8027e", 6, 9200, -400, flight="LNE1445")),            # a dip: arms the "approach"
+        snap(1030, ac("e8027e", 8, 10200, 2500, flight="LNE1445")),           # 1,000 ft back up at 2,500 fpm
+        snap(1045, ac("e8027e", 40, 16000, 2500, flight="LNE1445")), snap(1400))
+    (r,) = rows(settings)
+    assert r["departure"] == 1 and r["go_arounds"] == 0 and r["outcome"] == "departure"

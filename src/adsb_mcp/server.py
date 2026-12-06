@@ -151,10 +151,12 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
 
     def _corrected(outcome: str | None, origin: str | None, destination: str | None, matched: bool) -> str | None:
         """An observed `overflight` that OpenSky's route says began or ended at the airport (aliases applied)
-        was really a departure / arrival the receiver didn't see the low part of. Observed outcome kept."""
-        if outcome != "overflight" or not matched or not icao or (origin == icao and destination == icao):
+        was really a departure / arrival the receiver didn't see the low part of; an observed `go_around` on a
+        flight that began here was a departure (false go-arounds recorded before the rule fix). Observed
+        outcome kept."""
+        if outcome not in ("overflight", "go_around") or not matched or not icao or (origin == icao and destination == icao):
             return outcome
-        if destination == icao:
+        if destination == icao and outcome == "overflight":
             return "arrival_presumed"
         if origin == icao:
             return "departure"
@@ -165,8 +167,9 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
             return "outcome"
         o, d, a = airport_sql("origin", settings), airport_sql("destination", settings), f"'{icao}'"
         base = "outcome = 'overflight' AND route_source = 'opensky'"
+        either = "outcome IN ('overflight', 'go_around') AND route_source = 'opensky'"
         return (f"(CASE WHEN {base} AND {d} = {a} AND ({o} IS NULL OR {o} <> {a}) THEN 'arrival_presumed' "
-                f"WHEN {base} AND {o} = {a} AND ({d} IS NULL OR {d} <> {a}) THEN 'departure' ELSE outcome END)")
+                f"WHEN {either} AND {o} = {a} AND ({d} IS NULL OR {d} <> {a}) THEN 'departure' ELSE outcome END)")
 
     def _with_routes(acs: list[dict]) -> list[dict]:
         """Mark military / state aircraft, and add `usual_route` (learned from enriched past passes)."""

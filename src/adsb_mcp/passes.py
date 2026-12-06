@@ -14,6 +14,9 @@ The heuristics are deliberately simple and documented here:
   * landed        : on the ground within 5 km of the airport after an approach (confirmed).
   * go-around     : after getting below 2,000 ft above the field, climbing ≥ 700 ft back up at ≥ 500 fpm
                     within 15 km of the airport. Counted, and the approach must re-arm to count another.
+                    Never on a pass that began as a departure (measured 2026-12-05: LNE1445, the evening
+                    UIO→Lima, came out `go_around` — one descending reading early in its climb armed the
+                    approach; on other days the same profile was a departure).
   * departure     : in its first few snapshots (`DEPARTURE_SAMPLES`), airborne within 25 km of the airport,
                     below 5,000 ft above it, climbing ≥ 300 fpm. (Widened 2026-10-23 from "first sample, 10 km,
                     3,000 ft": the same daily departure, LNE1397, was a departure 3 days and an overflight 4 —
@@ -259,7 +262,7 @@ class Tracker:
         if agl is None:
             return
         low = p.approach_low_agl_ft
-        if (not p.loitering and low is not None and low <= GA_LOW_AGL and agl >= low + GA_CLIMB_FT and vr is not None
+        if (not p.loitering and not p.departure and low is not None and low <= GA_LOW_AGL and agl >= low + GA_CLIMB_FT and vr is not None
                 and vr >= GA_RATE_FPM and d_ap <= GA_KM and p.landed_at is None):
             p.go_arounds += 1
             p.approach_low_agl_ft = None   # re-arm: another approach is needed to count another go-around
