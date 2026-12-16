@@ -12,7 +12,7 @@ optional recorder on, "have we seen this one before?" / "what flies here most?".
 | **aircraft_near** | Aircraft within a radius of a point you pass (no receiver location needed). |
 | **find_aircraft** | Match by callsign / ICAO hex / registration (partial, case-insensitive). |
 | **traffic_stats** | Recorded passes over a window, grouped by airframe, callsign, type, outcome or local hour; most or least common. |
-| **aircraft_history** | Past passes of an airframe / callsign / registration: "seen before?", when, how low, landed or went around. |
+| **aircraft_history** | Past passes of an airframe / callsign / registration: "seen before?", when, how low, landed or went around. Or every pass with a given `outcome` (e.g. `go_around`). |
 
 Data is structured (hex, callsign, registration, type, altitude_ft, ground_speed_kt, track_deg, lat/lon,
 distance_km + bearing_deg from the reference point, seen_s). The site's coordinates are never echoed. Every result has a `status`: `ok` / `refused`
@@ -116,7 +116,7 @@ It's built to be a good citizen with access you earned by feeding:
 What you get: past passes show `origin` / `destination`, `traffic_stats` can group by `route`, and live
 aircraft carry a `usual_route` — where that callsign has usually flown (e.g. 4 of its last 5 passes to
 SPJC), so the assistant can say "usually flies to Lima". A past pass that broke from its usual route is
-flagged `unusual_route` (a diversion, an unscheduled landing). The board shows usual routes too.
+flagged `unusual_route` (a diversion, an unscheduled landing); an airport OpenSky didn't know never counts. The board shows usual routes too.
 
 OpenSky estimates each airport from the last position its network saw, so when coverage ends before the
 runway it can name a nearby airfield instead of yours. List those in `ADSB_AIRPORT_ALIASES`. Each pass's

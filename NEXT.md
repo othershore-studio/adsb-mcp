@@ -48,6 +48,17 @@ aliases (SEHI / SEAS), and distinct lookup states. Still open:
   (ABX / LCO / LTG / GTI / LAE B763 / B744, a new flight number each trip) and GLG 16xx numbers. A
   per-callsign `usual_route` can never cover them.
 
+### 7–15 Dec, measured (2026-12-15)
+
+1,703 passes / 394 airframes, ~190 a day, no gaps. Presumed arrivals 717 ≈ departures 700. OpenSky no_match
+42 %; scheduled routes known for 436 of 772 callsigns. The 5 Dec false go-around reads as a departure.
+- **Fixed:** `unusual_route` ignored that an unknown airport isn't a difference (LNE1445 false alarms);
+  `aircraft_history(outcome=...)` finds passes by outcome; an empty filter no longer says "no passes".
+- **To check with it, once deployed:** the 7 Dec 15:16 go-around and the 3 older ones (25 Nov – 5 Dec).
+- The schedule can be stale: LNE1444 is listed SEGU-SKBO but 39 of 45 matched passes ended at SEQM.
+- FAE452 transmits hex `800000` (India's range, probably a misconfigured transponder): OpenSky lookups by
+  that hex could return someone else's flights.
+
 ### Two weeks to 6 Dec, measured (2026-12-06)
 
 2,577 passes / 497 airframes (server moved hosts ~6 Dec without a gap). Departures 1,083 ≈ presumed
@@ -56,7 +67,7 @@ Scheduled routes: 387 callsigns known, 266 not (~59 %).
 - **False go-around fixed**: LNE1445 (UIO→Lima, scheduled SEQM-SPJC) came out `go_around` on 5 Dec with
   the same climb as the days it was a departure. A departure can no longer count a go-around; past ones on
   a flight that began here read as `departure` once OpenSky confirms the origin. **The other 3 go-arounds
-  (25 Nov – 5 Dec) are unchecked** — no outcome filter in the tools; worth adding (`only="go_around"`?).
+  (25 Nov – 5 Dec) are unchecked** — use `aircraft_history(outcome="go_around")`.
 - Military / state: FAE051 (E135, 12 passes), FAE052 / FAE001 (Falcon 7X, and FAE001 also on an E135 —
   the presidential callsign moves between airframes), FAE002, FAE1031 (C-295), AEE301 / AEE472, IGM628,
   PAT007 (US Army C560), SHARK39 (C-130J). Civil helicopters: HC-CZM (B407), HC-CVK / HC-CZY (B505), HC-CRE.

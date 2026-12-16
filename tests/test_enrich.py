@@ -332,3 +332,50 @@ def test_a_past_false_go_around_reads_as_a_departure(settings):
     assert "outcome_corrected" not in _call(settings, "aircraft_history", {"query": "AAL833"})["passes"][0]
     counts = {r["outcome"]: r["passes"] for r in _call(settings, "traffic_stats", {"group_by": "outcome"})["rows"]}
     assert counts == {"departure": 1, "go_around": 1}
+
+
+def _set_route(conn, callsign, n, origin, destination):
+    """n passes of a callsign, already matched to a route."""
+    for i in range(n):
+        t = DAY0 + 600 * i
+        add_pass(conn, f"e9{len(callsign)}{i:03d}", callsign, t, t + 300)
+    conn.execute("UPDATE passes SET origin = ?, destination = ?, route_source = 'opensky' "
+                 "WHERE callsign = ? AND route_source IS NULL", (origin, destination, callsign))
+    conn.commit()
+
+
+def test_an_unknown_airport_is_not_an_unusual_route(settings):
+    conn = connect(settings.db_path)
+    _set_route(conn, "LNE1445", 4, "SEQM", None)          # usually SEQM -> unknown...
+    _set_route(conn, "LNE1445", 1, "SEQM", "SACO")        # ...once OpenSky named a destination
+    _set_route(conn, "AAL833", 4, "KMIA", "SEQM")
+    _set_route(conn, "AAL833", 1, "KMIA", "SEGU")         # a real difference: both ends known, one disagrees
+    _set_route(conn, "AAL833", 1, None, "SEQM")           # a missing origin is not
+    lne = _call(settings, "aircraft_history", {"query": "LNE1445"})["passes"]
+    assert len(lne) == 5 and not any(p.get("unusual_route") for p in lne)
+    aal = _call(settings, "aircraft_history", {"query": "AAL833"})["passes"]
+    assert [p["destination"] for p in aal if p.get("unusual_route")] == ["SEGU"]
+
+
+def test_passes_by_outcome_use_the_corrected_value(settings):
+    conn = connect(settings.db_path)
+    add_pass(conn, "e8027e", "LNE1445", DAY0 + 3600, DAY0 + 4100, "go_around")    # false: it left from here
+    conn.execute("UPDATE passes SET origin = 'SEQM', route_source = 'opensky'")
+    add_pass(conn, "e80555", "AAL833", DAY0 + 7200, DAY0 + 7700, "go_around")     # a real one
+    add_pass(conn, "e80555", "AAL833", DAY0 + 9200, DAY0 + 9700, "arrival_presumed")
+    d = _call(settings, "aircraft_history", {"outcome": "go_around"})
+    assert [p["callsign"] for p in d["passes"]] == ["AAL833"] and d["total_passes"] == 1
+    assert d["outcome"] == "go_around" and "seen_before" not in d
+    assert _call(settings, "aircraft_history", {"outcome": "departure"})["passes"][0]["callsign"] == "LNE1445"
+    both = _call(settings, "aircraft_history", {"query": "lne", "outcome": "go_around"})
+    assert both["status"] == "ok" and both["total_passes"] == 0          # query AND outcome
+    assert _call(settings, "aircraft_history", {"outcome": "crashed"})["status"] == "refused"
+    assert _call(settings, "aircraft_history", {})["status"] == "refused"
+
+
+def test_an_empty_filter_does_not_claim_an_empty_window(settings):
+    conn = connect(settings.db_path)
+    assert _call(settings, "traffic_stats", {"only": "military"})["note"] == "no passes recorded in this window yet."
+    add_pass(conn, "e80555", "AAL833", DAY0 + 7200, DAY0 + 7700)
+    note = _call(settings, "traffic_stats", {"only": "military"})["note"]
+    assert note == "no military passes in this window (1 passes in total)."

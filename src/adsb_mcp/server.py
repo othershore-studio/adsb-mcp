@@ -88,6 +88,12 @@ _GROUP_SQL = {
 }
 # A usual route is "reliable" enough to flag a pass that differs from it.
 RELIABLE_SEEN, RELIABLE_SHARE = 3, 0.6
+OUTCOMES = ("arrival", "arrival_presumed", "departure", "overflight", "go_around", "loitering")
+
+
+def _route_differs(p: dict[str, Any], usual: dict[str, Any]) -> bool:
+    """True when an airport known on BOTH sides disagrees. An unknown end is missing data, not a diversion."""
+    return any(p[k] and usual[k] and p[k] != usual[k] for k in ("origin", "destination"))
 
 
 def _read_hints(title: str) -> ToolAnnotations:
@@ -428,24 +434,31 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
             if group_by == "outcome" and not settings.arrivals_enabled:
                 out["note"] = "outcomes need ADSB_AIRPORT_LAT/LON + ADSB_AIRPORT_ELEV_FT; without them they are null."
             if not total["n"]:
-                out["note"] = "no passes recorded in this window yet."
+                everything = conn.execute("SELECT COUNT(*) FROM passes WHERE first_seen >= ?", (cutoff,)).fetchone()[0]
+                out["note"] = (f"no {only} passes in this window ({everything} passes in total)." if everything
+                               else "no passes recorded in this window yet.")
             return _text(out)
         finally:
             conn.close()
 
     @mcp.tool(title="Aircraft history", annotations=_read_hints("Aircraft history"), structured_output=False)
-    async def aircraft_history(query: str, limit: int = 20) -> list[Any]:
+    async def aircraft_history(query: str = "", limit: int = 20, outcome: str = "") -> list[Any]:
         """Recorded past PASSES matching an ICAO hex, callsign or registration (partial, case-insensitive),
         newest first, with a summary. Answers "have we seen this aircraft / flight before?", "when?", "how
-        low did it come?", "did it land or go around?".
+        low did it come?", "did it land or go around?" — and, by outcome alone, "which flights went around?".
 
         Args:
-            query: hex, callsign or registration fragment (e.g. "e80", "LAN1454", "CC-B").
+            query: hex, callsign or registration fragment (e.g. "e80", "LAN1454", "CC-B"). May be left out
+                when outcome is given.
             limit: passes returned (default 20, max 200).
+            outcome: only passes with this outcome: arrival, arrival_presumed, departure, overflight,
+                go_around or loitering (default "" = any).
         """
         q = query.strip().lower()
-        if not q:
-            return _refused("empty query", advice="pass a callsign, hex, or registration fragment")
+        if outcome and outcome not in OUTCOMES:
+            return _refused(f"unknown outcome {outcome!r}", advice=f"use one of {', '.join(OUTCOMES)}")
+        if not q and not outcome:
+            return _refused("empty query", advice="pass a callsign, hex, or registration fragment, or an outcome")
         if not 1 <= limit <= 200:
             return _refused("limit out of range", advice="pass 1..200")
         conn = _store()
@@ -453,8 +466,14 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
             return _not_recording()
         try:
             like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            where = " OR ".join(f"lower({c}) LIKE ? ESCAPE '\\'" for c in ("hex", "callsign", "reg"))
-            args = (like, like, like)
+            terms, args = [], ()
+            if q:
+                terms.append("(" + " OR ".join(f"lower({c}) LIKE ? ESCAPE '\\'" for c in ("hex", "callsign", "reg")) + ")")
+                args = (like, like, like)
+            if outcome:          # the corrected value, as traffic_stats counts it
+                terms.append(f"{_corrected_sql()} = ?")
+                args = (*args, outcome)
+            where = " AND ".join(terms)
             summary = conn.execute(f"SELECT COUNT(*) AS n, MIN(first_seen) AS f, MAX(last_seen) AS l "
                                    f"FROM passes WHERE {where}", args).fetchone()
             airframes = [{"hex": r["hex"], "registration": r["reg"], "type": r["type"], "passes": r["n"]}
@@ -471,10 +490,12 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
                     sched[cs] = scheduled_route(conn, cs, settings)
                 u = usual.get(cs)
                 if (u and p["route_source"] and u["seen"] >= RELIABLE_SEEN and u["seen"] / u["of"] >= RELIABLE_SHARE
-                        and (p["origin"], p["destination"]) != (u["origin"], u["destination"])):
+                        and _route_differs(p, u)):
                     p["unusual_route"] = True
-            return _text({"status": "ok", "source": "adsb-history", "query": query, "limit": limit, "tz": tz.key,
-                          "seen_before": summary["n"] > 0, "total_passes": summary["n"],
+            # "seen before" is about the aircraft, so it's only answered when no outcome narrows the search.
+            seen = {} if outcome else {"seen_before": summary["n"] > 0}
+            return _text({"status": "ok", "source": "adsb-history", "query": query, "outcome": outcome or None,
+                          "limit": limit, "tz": tz.key, **seen, "total_passes": summary["n"],
                           "first_seen": _local(summary["f"]), "last_seen": _local(summary["l"]),
                           "airframes": airframes, "usual_routes": {k: v for k, v in usual.items() if v},
                           "scheduled_routes": {k: v for k, v in sched.items() if v},

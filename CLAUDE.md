@@ -39,7 +39,9 @@ and public). The star query: *"¿qué avión es ese?"*
   only makes the reserve more conservative.
 - **The value is learned**, not live: `usual_route` (most common enriched route of a callsign, with
   `seen`/`of`) lets the live tools and the board say "usually to SPJC" for a flight in progress, and
-  `unusual_route` flags a past pass that differed (diversion / unscheduled landing — needs ≥ 3 enriched
+  `unusual_route` flags a past pass that differed, comparing only ends known on BOTH sides (measured:
+  LNE1445, usually SEQM→unknown, was flagged whenever OpenSky named any destination) (diversion /
+  unscheduled landing — needs ≥ 3 enriched
   passes, ≥ 60 % share). The board shows a usual route only when it's consistent (≥ 2, ≥ 60 %).
 - **OpenSky airport codes are stored verbatim; aliases apply on read** (standard §5). Measured in the first
   week: OpenSky names the aerodrome nearest the last position *it* saw, so Quito arrivals came back as SEHI
