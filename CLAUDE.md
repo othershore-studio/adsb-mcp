@@ -137,7 +137,8 @@ and public). The star query: *"¿qué avión es ese?"*
   kept. NOAA holds 30 days, so older passes are covered by ONE request to the Iowa Environmental Mesonet
   archive (also public domain; it answers 429 to quick repeats). RAW reports are stored and decoded on read.
   A pass shows its WORST report, not the nearest: CMP159 (30 Oct) went around in a heavy thunderstorm, and its
-  43-min pass ended in light rain.
+  43-min pass ended in light rain. Wind shear (`WS R36`) counts as bad weather, just below a thunderstorm
+  (measured: LNE1396, 11 Nov, went around on a clear, calm day, 18 min after a special wind shear report).
 - **`diverted` is a flag on a go-around, not an outcome**, derived on read: same airframe + callsign back 1–6 h
   later (measured: AAL833 2 h 47, CMP159 1 h 57; plain second approaches return in 12–38 min). It stays
   counted as a go-around; `aircraft_history(outcome="diverted")` filters for it.

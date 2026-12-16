@@ -260,6 +260,9 @@ To build (in this order; check against the 27 Oct data):
   margins in `passes.py`. Measure first: how many outcomes would change?
 - **October had 52 thunderstorm reports on 17 days but no hail code (GR/GS)** at the airport, though Daniel saw
   intense hail: the airport is outside the city, so METAR won't show city hail.
+- **Five of the six go-arounds had a storm, wind shear or fog reported at about the same time** (checked live
+  2026-12-16); ABX6011 went around just before the 30 Oct storm was reported. Wind shear is rare: 6 of 1,214
+  reports, on 3 days.
 - **METAR via datamask** (not used; notes kept) — https://datamask.org/api-docs, reviewed 2026-11-08.
   Open rather than earned: no key, limits unenforced ("please be reasonable"), but open only on good behaviour.
   - `GET /api/v1/metar/{icao}` (raw + decoded, incl. QNH and flight category), `/taf/{icao}` (raw only),

@@ -108,6 +108,29 @@ def test_forecasts_and_remarks_are_not_observed_weather():
     assert decode("complete nonsense")["weather"] == []
 
 
+@pytest.mark.parametrize("group, runways, text", [
+    ("WS R36", ["36"], "wind shear on runway 36"),
+    ("WS RWY18L RWY36R", ["18L", "36R"], "wind shear on runway 18L, 36R"),
+    ("WS ALL RWY", ["all"], "wind shear on all runways"),
+])
+def test_wind_shear(group, runways, text):
+    d = decode(f"SEQM 111616Z VRB04KT 9999 FEW040 BKN300 25/07 Q1027 {group} NOSIG RMK A3034")
+    assert d["wind_shear"] == runways
+    assert describe(d) == f"{text}, wind variable 4 kt, ceiling 30,000 ft, 25 °C"
+    assert describe(d, "es").startswith("cizalladura del viento en")
+    assert decode(CALM)["wind_shear"] == [] and decode(CALM + " WS R36")["wind_shear"] == []      # remarks don't count
+
+
+def test_wind_shear_outranks_rain_and_alerts_the_board(settings):
+    conn = connect(settings.db_path)
+    t = time.time()
+    shear = "SEQM 111616Z VRB04KT 9999 FEW040 25/07 Q1027 WS R36 NOSIG"
+    add_metar(conn, t - 600, shear)
+    add_metar(conn, t - 60, "SEQM 111630Z 19010KT 9999 +RA BKN033 15/13 Q1025")
+    assert weather_during(conn, settings, t - 700, t)["raw"] == shear
+    assert build_board(settings, {"now": t - 600, "aircraft": []}, conn)["weather"]["alert"] is True
+
+
 # --- recording --------------------------------------------------------------------------------------------
 
 def test_one_archive_request_then_only_the_missing_hours(settings):

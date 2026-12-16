@@ -46,6 +46,7 @@ _VIS = re.compile(r"\s(\d{4})(?=\s|$)")
 _CLOUD = re.compile(r"\b(FEW|FW|SCT|BKN|OVC|VV)(\d{3})(CB|TCU)?\b")
 _TEMP = re.compile(r"\s(M?\d{2})/(M?\d{2})\b")
 _QNH = re.compile(r"\bQ(\d{4})\b")
+_SHEAR = re.compile(r"\bWS (ALL RWY|(?:(?:TKOF |LDG )?(?:RWY|R) ?\d{2}[LCR]?\b ?)+)")
 _INHG = re.compile(r"\bA(\d{4})\b")
 _WX = re.compile(r"(\+|-|VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?((?:DZ|RA|SN|SG|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PO|SQ|FC|SS|DS)*)")
 
@@ -55,14 +56,16 @@ WORDS = {
            "VA": "volcanic ash", "DU": "dust", "SA": "sand", "HZ": "haze", "PO": "dust whirls", "SQ": "squalls",
            "FC": "funnel cloud", "SS": "sandstorm", "DS": "dust storm", "TS": "thunderstorm", "SH": "showers",
            "+": "heavy {}", "-": "light {}", "VC": "{} nearby", "with": "with", "wind": "wind", "gust": "gusting",
-           "var": "variable", "calm": "calm wind", "vis": "visibility", "ceil": "ceiling", "dry": "no rain or storms"},
+           "var": "variable", "calm": "calm wind", "vis": "visibility", "ceil": "ceiling", "dry": "no rain or storms",
+           "shear": "wind shear on runway {}", "shear_all": "wind shear on all runways"},
     "es": {"RA": "lluvia", "DZ": "llovizna", "SN": "nieve", "SG": "cinarra", "PL": "hielo granulado",
            "GR": "granizo", "GS": "granizo pequeño", "UP": "precipitación", "BR": "neblina", "FG": "niebla",
            "FU": "humo", "VA": "ceniza volcánica", "DU": "polvo", "SA": "arena", "HZ": "calima",
            "PO": "remolinos de polvo", "SQ": "turbonada", "FC": "tromba", "SS": "tormenta de arena",
            "DS": "tormenta de polvo", "TS": "tormenta", "SH": "chubascos", "+": "{} fuerte", "-": "{} leve",
            "VC": "{} cerca", "with": "con", "wind": "viento", "gust": "ráfagas", "var": "variable",
-           "calm": "viento en calma", "vis": "visibilidad", "ceil": "techo", "dry": "sin lluvia ni tormentas"},
+           "calm": "viento en calma", "vis": "visibilidad", "ceil": "techo", "dry": "sin lluvia ni tormentas",
+           "shear": "cizalladura del viento en pista {}", "shear_all": "cizalladura del viento en todas las pistas"},
 }
 
 
@@ -104,6 +107,8 @@ def decode(raw: str) -> dict[str, Any]:
     out["weather"] = weather
     out["thunderstorm"] = any("TS" in w and not w.startswith("VC") for w in weather)
     out["hail"] = any(code in w for w in weather for code in ("GR", "GS"))
+    m = _SHEAR.search(body)
+    out["wind_shear"] = (re.findall(r"\d{2}[LCR]?", m[1]) or ["all"]) if m else []      # runways
     return out
 
 
@@ -120,7 +125,10 @@ def _phrase(token: str, w: dict[str, str]) -> str:
 def describe(d: dict[str, Any], lang: str = "en") -> str:
     """One plain line, e.g. "heavy thunderstorm with rain, wind 190° 10 kt, visibility 8 km, ceiling 3,300 ft"."""
     w = WORDS.get(lang, WORDS["en"])
-    parts = [p for p in (_phrase(t, w) for t in d["weather"]) if p] or [w["dry"]]
+    parts = [p for p in (_phrase(t, w) for t in d["weather"]) if p]
+    if d["wind_shear"]:
+        parts.append(w["shear_all"] if d["wind_shear"] == ["all"] else w["shear"].format(", ".join(d["wind_shear"])))
+    parts = parts or [w["dry"]]
     if d.get("wind_kt") is not None:
         if d["wind_kt"] == 0:
             parts.append(w["calm"])
@@ -230,8 +238,8 @@ def weather_at(conn: sqlite3.Connection, settings: Settings, when: float) -> dic
     return None if row is None else {"observed_at": row["observed_at"], "raw": row["raw"], **decode(row["raw"])}
 
 
-def _severity(d: dict[str, Any]) -> tuple[bool, bool, bool, bool]:
-    return (d["hail"], d["thunderstorm"], any(w.startswith("+") for w in d["weather"]), bool(d["weather"]))
+def _severity(d: dict[str, Any]) -> tuple[bool, ...]:
+    return (d["hail"], d["thunderstorm"], bool(d["wind_shear"]), any(w.startswith("+") for w in d["weather"]), bool(d["weather"]))
 
 
 def weather_during(conn: sqlite3.Connection, settings: Settings, start: float, end: float) -> dict[str, Any] | None:

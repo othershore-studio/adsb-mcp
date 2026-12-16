@@ -163,7 +163,7 @@ def build_board(settings: Settings, snap: dict[str, Any], conn: sqlite3.Connecti
     if conn is not None:
         if w := weather_at(conn, settings, now):
             weather = {"en": describe(w, "en"), "es": describe(w, "es"), "observed": local(w["observed_at"]),
-                       "alert": w["thunderstorm"] or w["hail"]}
+                       "alert": w["thunderstorm"] or w["hail"] or bool(w["wind_shear"])}
             credits.add(WEATHER_CREDIT)
         # Held open by the recorder: lost on approach (presumably landing below coverage), or seen landing.
         for r in conn.execute("SELECT * FROM passes WHERE open = 1 AND (on_approach = 1 OR landed_at IS NOT NULL) "
