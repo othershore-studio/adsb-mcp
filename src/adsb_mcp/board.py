@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .config import Settings
 from .enrich import airport, usual_route
 from .schedule import CREDIT as SCHEDULE_CREDIT, scheduled_route
+from .weather import CREDIT as WEATHER_CREDIT, describe, weather_at
 from .feeder import FeederError, Snapshots, bearing_deg, haversine_km
 from .passes import LANDED_KM, airport_frame, climbing_out, fresh_position, on_approach
 
@@ -158,7 +159,12 @@ def build_board(settings: Settings, snap: dict[str, Any], conn: sqlite3.Connecti
     departures.sort(key=lambda r: r["distance_km"])
 
     recent: list[dict[str, Any]] = []
+    weather = None
     if conn is not None:
+        if w := weather_at(conn, settings, now):
+            weather = {"en": describe(w, "en"), "es": describe(w, "es"), "observed": local(w["observed_at"]),
+                       "alert": w["thunderstorm"] or w["hail"]}
+            credits.add(WEATHER_CREDIT)
         # Held open by the recorder: lost on approach (presumably landing below coverage), or seen landing.
         for r in conn.execute("SELECT * FROM passes WHERE open = 1 AND (on_approach = 1 OR landed_at IS NOT NULL) "
                               "ORDER BY last_seen DESC"):
@@ -181,7 +187,7 @@ def build_board(settings: Settings, snap: dict[str, Any], conn: sqlite3.Connecti
             "airport": {"icao": settings.airport_icao, "name": settings.airport_name},
             "arrivals_enabled": settings.arrivals_enabled, "radius_km": settings.pass_radius_km,
             "recording": conn is not None, "overhead": overhead[:OVERHEAD_MAX], "arrivals": arrivals,
-            "departures": departures, "recent": recent, "credits": sorted(credits)}
+            "departures": departures, "recent": recent, "weather": weather, "credits": sorted(credits)}
 
 
 class Board:

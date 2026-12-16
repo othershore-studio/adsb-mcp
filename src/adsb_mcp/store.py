@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS opensky_lookups (
     PRIMARY KEY (hex, day)
 );
 
+-- Airport weather reports (METAR, public domain), verbatim: decoded on read (weather.py).
+CREATE TABLE IF NOT EXISTS metars (
+    station     TEXT NOT NULL,
+    observed_at REAL NOT NULL,
+    raw         TEXT NOT NULL,
+    PRIMARY KEY (station, observed_at)
+);
+
 -- Scheduled routes (VRS standing data, CC0): one row per callsign, re-checked daily. status: ok | missing
 -- (404: the schedule doesn't know it) | error. Kept separately from passes: it's what's PLANNED, not seen.
 CREATE TABLE IF NOT EXISTS scheduled_routes (

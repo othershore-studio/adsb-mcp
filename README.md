@@ -57,6 +57,7 @@ uv run pytest                # no network: the feeder is faked
 | `ADSB_OPENSKY_CLIENT_ID` / `ADSB_OPENSKY_CLIENT_SECRET` | — | OpenSky API client (OAuth2). Both set + the recorder on = route enrichment. **Secret: from the environment only.** |
 | `ADSB_OPENSKY_DAILY_CREDITS` | `3000` | Most OpenSky credits the server spends per UTC day (a past-day lookup costs ~30). |
 | `ADSB_OPENSKY_RESERVE` | `1000` | Stop for the day when OpenSky reports fewer credits left than this. |
+| `ADSB_METAR` | `false` | `true` = record the airport's weather reports (METAR, NOAA). Needs `ADSB_AIRPORT_ICAO` and the recorder. |
 | `ADSB_SCHEDULED_ROUTES` | `false` | `true` = look up the planned route of callsigns the receiver saw (VRS standing data, CC0), at most once a day each. Needs the recorder. |
 | `ADSB_SCHEDULE_URL` | `https://vrs-standing-data.adsb.lol` | Where the per-callsign route files are served. |
 | `ADSB_TZ` | `UTC` | IANA zone for local times and hour-of-day stats (e.g. `Europe/London`). |
@@ -125,6 +126,20 @@ flight), or is still `pending`; `recorder.enrichment.last_7_days` counts each.
 
 With enrichment on, the **server contacts OpenSky**; the MCP tools themselves still only read the local
 store. Using OpenSky data is subject to [OpenSky's terms](https://opensky-network.org/about/terms-of-use).
+
+## Airport weather and diversions (optional)
+
+With `ADSB_METAR=true` the server records the airport's METAR reports every 30 minutes, from
+[NOAA's Aviation Weather Center](https://aviationweather.gov/data/api/) (official, keyless, public domain).
+On the first run, one request to the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) archive
+covers the passes you already have. Each past pass then shows the worst report during it, in plain words and
+raw ("heavy thunderstorm with rain, wind 190° 10 kt, visibility 8 km…"); `aircraft_overhead` and the board
+show the current one. It's the weather **at the airport**, which can differ from yours, and it isn't for
+flight planning.
+
+A go-around whose flight comes back one to six hours later, same aircraft and callsign, is marked `diverted`:
+it probably landed somewhere else in between. `aircraft_history(outcome="diverted")` lists them. This doesn't
+need the weather.
 
 ## Scheduled routes (optional)
 

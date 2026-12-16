@@ -67,6 +67,26 @@ async def _schedule_loop(settings: Settings, snapshots) -> None:
         await asyncio.sleep(RUN_EVERY_S)
 
 
+async def _weather_loop(settings: Settings) -> None:
+    import httpx
+
+    from .store import connect
+    from .weather import RUN_EVERY_S, refresh
+
+    conn = connect(settings.db_path)
+    http = httpx.AsyncClient(timeout=30, headers={"User-Agent": "adsb-mcp (airport METAR, every 30 min)"})
+    log.info("airport weather on: METAR for %s", settings.airport_icao)
+    await asyncio.sleep(10)
+    while True:
+        try:
+            status = await refresh(settings, conn, http)
+            if status != "ok":
+                log.warning("weather: %s", status)
+        except Exception:  # keep serving even if a run blows up
+            log.exception("weather run failed")
+        await asyncio.sleep(RUN_EVERY_S)
+
+
 async def _serve(settings: Settings, transport: str, host: str, port: int) -> None:
     from .board import Board
     from .feeder import FeederClient, Snapshots
@@ -90,6 +110,10 @@ async def _serve(settings: Settings, transport: str, host: str, port: int) -> No
             tasks.append(asyncio.create_task(_enrich_loop(settings)))
         if settings.schedule_enabled:
             tasks.append(asyncio.create_task(_schedule_loop(settings, snapshots)))
+        if settings.metar_enabled and not settings.airport_icao:
+            log.warning("ADSB_METAR is on but ADSB_AIRPORT_ICAO is not set: no weather")
+        elif settings.metar_enabled:
+            tasks.append(asyncio.create_task(_weather_loop(settings)))
     elif settings.enrichment_enabled:
         log.warning("OpenSky credentials are set but the recorder is off: enrichment needs recorded passes")
 

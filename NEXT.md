@@ -54,7 +54,15 @@ aliases (SEHI / SEAS), and distinct lookup states. Still open:
 42 %; scheduled routes known for 436 of 772 callsigns. The 5 Dec false go-around reads as a departure.
 - **Fixed:** `unusual_route` ignored that an unknown airport isn't a difference (LNE1445 false alarms);
   `aircraft_history(outcome=...)` finds passes by outcome; an empty filter no longer says "no passes".
-- **To check with it, once deployed:** the 7 Dec 15:16 go-around and the 3 older ones (25 Nov – 5 Dec).
+- **Go-arounds checked (2026-12-16): 6 since October, 5 confirmed, 1 likely.** The test that settles it: the
+  same aircraft and callsign comes back for another approach. LPE2382 (7 Dec, back after 19 min), LNE1396
+  (11 Nov, 12 min), ABX6011 (30 Oct, 38 min, then ~an hour of holding), AAL833 (1 Dec, ~3 h) and CMP159
+  (30 Oct, ~2 h). GLG1633 (2 Dec) has no second pass but ran 3x longer than its normal arrival.
+- **Built: diversions.** AAL833 and CMP159 were gone for hours under the same callsign, so they probably landed
+  elsewhere and returned. Such a go-around now carries `diverted` + `returned_at`. Not covered: a flight that
+  holds and leaves without trying to land, or one that returns under another callsign.
+- **Idea: split holding from loitering.** Airliners circling at 19,000+ ft (UAE9913, GTI8050, GTI038) are
+  waiting to land; they share `loitering` with helicopters and patrols. Altitude and category separate them.
 - The schedule can be stale: LNE1444 is listed SEGU-SKBO but 39 of 45 matched passes ended at SEQM.
 - FAE452 transmits hex `800000` (India's range, probably a misconfigured transponder): OpenSky lookups by
   that hex could return someone else's flights.
@@ -246,7 +254,13 @@ To build (in this order; check against the 27 Oct data):
   blank `type`, so also consider an alert list of watched types and a "new airframe, no type" case. The
   store already has the history to answer it; no new data needed.
 
-- **METAR for the airport** (Daniel, 2026-11-08) — https://datamask.org/api-docs, reviewed 2026-11-08.
+- **BUILT 2026-12-16: airport METAR** (`weather.py`, `ADSB_METAR`), from NOAA directly instead of datamask
+  (same data, public domain, storable). Still open, now that QNH is recorded: **correct heights with it.**
+  QNH ranged 1011–1031 hPa here, so ADS-B pressure altitude can be off by up to ~500 ft, the same size as the
+  margins in `passes.py`. Measure first: how many outcomes would change?
+- **October had 52 thunderstorm reports on 17 days but no hail code (GR/GS)** at the airport, though Daniel saw
+  intense hail: the airport is outside the city, so METAR won't show city hail.
+- **METAR via datamask** (not used; notes kept) — https://datamask.org/api-docs, reviewed 2026-11-08.
   Open rather than earned: no key, limits unenforced ("please be reasonable"), but open only on good behaviour.
   - `GET /api/v1/metar/{icao}` (raw + decoded, incl. QNH and flight category), `/taf/{icao}` (raw only),
     `/health`. Tested once: SEQM works. Source is NOAA's tgftp feed; beta v1.

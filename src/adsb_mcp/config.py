@@ -95,6 +95,10 @@ class Settings:
     # ...and stop for the day when OpenSky says fewer than this remain (leaves room for your other use).
     opensky_reserve: int = field(default_factory=lambda: int(_float("ADSB_OPENSKY_RESERVE", 1000)))
 
+    # --- airport weather (optional, public domain): METAR from NOAA, recorded beside the passes ---------
+    metar_enabled: bool = field(default_factory=lambda: os.environ.get("ADSB_METAR", "").strip().lower()
+                                in ("1", "true", "yes", "on"))
+
     # --- scheduled routes (optional, open data): VRS standing data, CC0 --------------------------------
     # On = a background job looks up the PLANNED route of callsigns our receiver saw (once a day each).
     schedule_enabled: bool = field(default_factory=lambda: os.environ.get("ADSB_SCHEDULED_ROUTES", "").strip().lower()

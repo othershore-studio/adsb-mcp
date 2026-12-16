@@ -26,6 +26,7 @@ from .feeder import FeederClient, FeederError, Snapshots, bearing_deg, haversine
 from .enrich import airport, airport_sql, enrichment_status, lookup_state, usual_route
 from .schedule import CREDIT as SCHEDULE_CREDIT, schedule_status, scheduled_route
 from .store import get_meta
+from .weather import CREDIT as WEATHER_CREDIT, describe, weather_at, weather_during, weather_status
 
 INSTRUCTIONS = """\
 Aircraft seen by a local ADS-B receiver (its keyless aircraft.json — your OWN data). Live tools:
@@ -43,6 +44,8 @@ that it's local ADS-B. Altitudes are feet, speed knots, track/bearing degrees.
 A PASS is one visit of an aircraft through the receiver's area (one row, not one per poll). With an airport
 configured each pass has an outcome: arrival (seen landing), arrival_presumed (lost on approach — coverage
 usually ends before the runway), go_around, departure or overflight; go_arounds counts missed approaches.
+`diverted` on a go_around means the same flight came back hours later, so it probably landed elsewhere.
+`weather` (when enabled) is the airport's worst METAR report during the pass: how it was, not a cause by itself.
 Three different "most common" questions: airframe (hex/registration — the physical aircraft), callsign
 (the route/service), type (the model).
 
@@ -89,6 +92,11 @@ _GROUP_SQL = {
 # A usual route is "reliable" enough to flag a pass that differs from it.
 RELIABLE_SEEN, RELIABLE_SHARE = 3, 0.6
 OUTCOMES = ("arrival", "arrival_presumed", "departure", "overflight", "go_around", "loitering")
+# A go-around whose flight (same airframe, same callsign) comes back this much later went somewhere in between.
+# Measured: AAL833 (2 h 47) and CMP159 (1 h 57) did; a plain second approach is back within 12-38 min.
+DIVERTED_MIN_S, DIVERTED_MAX_S = 3600, 6 * 3600
+_RETURNED = ("FROM passes back WHERE back.hex = {hex} AND back.callsign = {callsign} AND back.outcome <> 'departure' "
+             f"AND back.first_seen BETWEEN {{last}} + {DIVERTED_MIN_S} AND {{last}} + {DIVERTED_MAX_S}")
 
 
 def _route_differs(p: dict[str, Any], usual: dict[str, Any]) -> bool:
@@ -177,6 +185,16 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
         return (f"(CASE WHEN {base} AND {d} = {a} AND ({o} IS NULL OR {o} <> {a}) THEN 'arrival_presumed' "
                 f"WHEN {either} AND {o} = {a} AND ({d} IS NULL OR {d} <> {a}) THEN 'departure' ELSE outcome END)")
 
+    def _weather(w: dict[str, Any] | None) -> dict[str, Any] | None:
+        if w is None:
+            return None
+        return {"summary": describe(w), "observed": _local(w["observed_at"]), "raw": w["raw"]}
+
+    def _returned_at(conn: sqlite3.Connection, r: sqlite3.Row) -> float | None:
+        """When a flight that went around came back hours later (a probable diversion), else None."""
+        return conn.execute("SELECT MIN(back.first_seen) " + _RETURNED.format(hex="?", callsign="?", last="?"),
+                            (r["hex"], r["callsign"], r["last_seen"], r["last_seen"])).fetchone()[0]
+
     def _with_routes(acs: list[dict]) -> list[dict]:
         """Mark military / state aircraft, and add `usual_route` (learned from enriched past passes)."""
         for a in acs:
@@ -240,6 +258,12 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
         elif not ref:
             out["note"] = ("no reference point set (ADSB_SITE_LAT/LON or ADSB_AIRPORT_LAT/LON) — no distances; "
                            "listed newest-position-first.")
+        if (conn := _store()) is not None:
+            try:
+                if w := _weather(weather_at(conn, settings, time.time())):
+                    out["airport_weather"] = {"airport": settings.airport_icao, **w, "credit": WEATHER_CREDIT}
+            finally:
+                conn.close()
         return _text(out)
 
     @mcp.tool(title="Aircraft near a point", annotations=_read_hints("Aircraft near a point"), structured_output=False)
@@ -317,6 +341,8 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
             info["enrichment"] = enrichment_status(conn, settings)
         if settings.schedule_enabled or get_meta(conn, "schedule_last_run_utc"):
             info["scheduled_routes"] = schedule_status(conn, settings)
+        if settings.metar_enabled or get_meta(conn, "metar_last_run_utc"):
+            info["weather"] = weather_status(conn, settings)
         ok = info["last_poll_ok_utc"]
         if info["enabled"] and ok:
             lag = time.time() - datetime.fromisoformat(ok.replace("Z", "+00:00")).timestamp()
@@ -452,11 +478,12 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
                 when outcome is given.
             limit: passes returned (default 20, max 200).
             outcome: only passes with this outcome: arrival, arrival_presumed, departure, overflight,
-                go_around or loitering (default "" = any).
+                go_around, loitering, or diverted: a go-around whose flight came back hours later
+                (default "" = any).
         """
         q = query.strip().lower()
-        if outcome and outcome not in OUTCOMES:
-            return _refused(f"unknown outcome {outcome!r}", advice=f"use one of {', '.join(OUTCOMES)}")
+        if outcome and outcome not in (*OUTCOMES, "diverted"):
+            return _refused(f"unknown outcome {outcome!r}", advice=f"use one of {', '.join(OUTCOMES)}, diverted")
         if not q and not outcome:
             return _refused("empty query", advice="pass a callsign, hex, or registration fragment, or an outcome")
         if not 1 <= limit <= 200:
@@ -472,15 +499,25 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
                 args = (like, like, like)
             if outcome:          # the corrected value, as traffic_stats counts it
                 terms.append(f"{_corrected_sql()} = ?")
-                args = (*args, outcome)
+                args = (*args, "go_around" if outcome == "diverted" else outcome)
+            if outcome == "diverted":
+                terms.append("EXISTS (SELECT 1 " + _RETURNED.format(
+                    hex="passes.hex", callsign="passes.callsign", last="passes.last_seen") + ")")
             where = " AND ".join(terms)
             summary = conn.execute(f"SELECT COUNT(*) AS n, MIN(first_seen) AS f, MAX(last_seen) AS l "
                                    f"FROM passes WHERE {where}", args).fetchone()
             airframes = [{"hex": r["hex"], "registration": r["reg"], "type": r["type"], "passes": r["n"]}
                          for r in conn.execute(f"SELECT hex, MAX(reg) AS reg, MAX(type) AS type, COUNT(*) AS n "
                                                f"FROM passes WHERE {where} GROUP BY hex ORDER BY n DESC LIMIT 10", args)]
-            passes = [_pass_row(r) for r in conn.execute(
-                f"SELECT * FROM passes WHERE {where} ORDER BY first_seen DESC LIMIT ?", (*args, limit))]
+            passes = []
+            for r in conn.execute(f"SELECT * FROM passes WHERE {where} ORDER BY first_seen DESC LIMIT ?",
+                                  (*args, limit)).fetchall():
+                p = _pass_row(r)
+                if p.get("outcome_corrected", p["outcome"]) == "go_around" and (back := _returned_at(conn, r)):
+                    p["diverted"], p["returned_at"] = True, _local(back)
+                if w := _weather(weather_during(conn, settings, r["first_seen"], r["last_seen"])):
+                    p["weather"] = w
+                passes.append(p)
             usual: dict[str, Any] = {}
             sched: dict[str, Any] = {}
             for p in passes:

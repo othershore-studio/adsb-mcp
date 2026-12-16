@@ -132,6 +132,15 @@ and public). The star query: *"¿qué avión es ese?"*
   PII rule). ≥ 360° within 15 km — 40 km if the pass reached ≥ 150 kt (`max_gs_kt`; a 737's flypast laps
   over the city range far wider than a helicopter's) → `loitering`, which also stops the go-around rule (measured: a Grob
   G 120TP training session was recorded as 4 go-arounds; the test recreates the shape — 5 under the old rule).
+- **Airport weather comes straight from NOAA, not a mirror** (`weather.py`, `ADSB_METAR`, off by default).
+  datamask.org re-serves the same feed but doesn't state storage terms; NWS data is public domain, so it can be
+  kept. NOAA holds 30 days, so older passes are covered by ONE request to the Iowa Environmental Mesonet
+  archive (also public domain; it answers 429 to quick repeats). RAW reports are stored and decoded on read.
+  A pass shows its WORST report, not the nearest: CMP159 (30 Oct) went around in a heavy thunderstorm, and its
+  43-min pass ended in light rain.
+- **`diverted` is a flag on a go-around, not an outcome**, derived on read: same airframe + callsign back 1–6 h
+  later (measured: AAL833 2 h 47, CMP159 1 h 57; plain second approaches return in 12–38 min). It stays
+  counted as a go-around; `aircraft_history(outcome="diverted")` filters for it.
 - **Two route sources, labelled, never merged**: OpenSky = what was FLOWN (observed, next day);
   VRS standing data = what's PLANNED (live; CC0, crowd-sourced, via adsb.lol's GitHub Pages mirror —
   adsb.lol's own `routeset` API returned empty bodies, and its repo is archived). `scheduled_route` sits
@@ -152,7 +161,8 @@ normalize aircraft.json, haversine/bearing, `Snapshots` cache — the MockTransp
 (`Tracker`: snapshots → passes + arrival heuristics; `poll_once`), `store.py` (SQLite schema, WAL, meta),
 `server.py` (tools + `BearerAuth`), `board.py` + `board.html` (the FIDS board), `enrich.py` (OpenSky client,
 `enrich_once`, `usual_route`), `schedule.py` (VRS scheduled routes: cache, fetcher, leg + plausibility),
-`__init__.py` (`main()`, the recorder + enrichment + schedule loops). `store.py` also
+`weather.py` (METAR: fetcher, decoder, report for a pass), `__init__.py` (`main()`, the recorder +
+enrichment + schedule + weather loops). `store.py` also
 migrates older files (`MIGRATIONS`: columns added after the first release).
 
 ## Tests
@@ -172,3 +182,5 @@ migrates older files (`MIGRATIONS`: columns added after the first release).
   first-release store; usual / unusual route in the tools, `group_by=route`, the board.
 - `tests/test_schedule.py` — against a fake VRS server: cache + daily re-check, unknown callsigns cached,
   back-off, unsafe callsigns never reach a URL, legs around the airport, plausibility, tools + board credit.
+- `tests/test_weather.py` — against fake NOAA + archive: one archive request then only the missing hours,
+  back-off, decoding real SEQM reports, the worst report of a pass, `diverted`, live tool + board.

@@ -55,6 +55,10 @@
     border-bottom: 2px solid var(--line); padding-bottom: calc(var(--gap) * 0.6);
   }
   header .icao { font-size: 1.6em; letter-spacing: 0.12em; }
+  header .wx { order: 9; flex-basis: 100%; color: var(--label); font-size: 0.7em; min-width: 0;
+               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header .wx.alert { color: var(--warn); }
+  header .wx[hidden] { display: none; }
   header .name { color: var(--label); font-size: 0.8em; flex: 1; min-width: 0;
                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   header .clock { font-size: 1.6em; font-variant-numeric: tabular-nums; }
@@ -115,7 +119,7 @@
   @container (max-width: 34em) { .p3 { display: none; } }
   @container (max-width: 24em) { .p2 { display: none; } }
   @media (max-height: 420px) and (max-width: 759px) { #rec, #dep { display: none; } }
-  @media (max-height: 300px) { footer, header .name, header .live span { display: none; } #rec { display: none; } }
+  @media (max-height: 300px) { footer, header .wx, header .name, header .live span { display: none; } #rec { display: none; } }
 </style>
 </head>
 <body>
@@ -124,6 +128,7 @@
   <span class="name" id="name"></span>
   <span class="live" id="live"><i class="dot"></i><span id="livetxt">…</span></span>
   <span class="clock" id="clock">--:--</span>
+  <span class="wx" id="wx" hidden></span>
 </header>
 <div class="banner" id="banner" hidden></div>
 <main id="main"></main>
@@ -272,6 +277,10 @@
         offsetMin = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
         document.getElementById("icao").textContent = d.airport?.icao || "ADS-B";
         document.getElementById("name").textContent = d.airport?.name || "";
+        const wx = document.getElementById("wx");
+        wx.hidden = !d.weather;
+        wx.textContent = d.weather ? d.weather[LANG] : "";
+        wx.classList.toggle("alert", !!d.weather?.alert);
         document.title = `${d.airport?.icao || "ADS-B"} · ${T.arr}`;
         document.getElementById("foot1").textContent = [T.foot, ...(d.credits || [])].join(" · ");
         document.getElementById("foot2").textContent = `${T.rad} ${d.radius_km} km · ${d.tz}`;
