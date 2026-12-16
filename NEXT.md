@@ -255,9 +255,18 @@ To build (in this order; check against the 27 Oct data):
   store already has the history to answer it; no new data needed.
 
 - **BUILT 2026-12-16: airport METAR** (`weather.py`, `ADSB_METAR`), from NOAA directly instead of datamask
-  (same data, public domain, storable). Still open, now that QNH is recorded: **correct heights with it.**
-  QNH ranged 1011–1031 hPa here, so ADS-B pressure altitude can be off by up to ~500 ft, the same size as the
-  margins in `passes.py`. Measure first: how many outcomes would change?
+  (same data, public domain, storable).
+- **MEASURED 2026-12-16: don't correct the outcome rules for QNH.** ADS-B heights read low here by ~350 ft
+  (median QNH 1026; range −61 to +481 ft; 1 of 1,213 reports below 1013). Estimated from each pass's lowest
+  altitude (per-poll tracks aren't stored):
+  - Latest 200 departures and 200 presumed arrivals: **0 would change**, they sit far from the 5,000 / 10,000 ft
+    limits.
+  - Go-arounds would get WORSE: 3–4 of the 6 known ones would be lost (3 with a 7,900 ft field elevation, 4 with
+    7,841). Coverage ends ~1,700 ft (uncorrected) above the field, so corrected heights land right at the
+    2,000 ft limit (`GA_LOW_AGL`). That limit fits uncorrected heights; correcting would mean raising it to
+    ~2,400–2,500 ft, for about the same result.
+  - If anyone changes the recorder to corrected heights, move `GA_LOW_AGL` in the same commit.
+  Still possible, display only: true height above the field in results (see "Exact altitudes" below).
 - **October had 52 thunderstorm reports on 17 days but no hail code (GR/GS)** at the airport, though Daniel saw
   intense hail: the airport is outside the city, so METAR won't show city hail.
 - **Five of the six go-arounds had a storm, wind shear or fog reported at about the same time** (checked live
