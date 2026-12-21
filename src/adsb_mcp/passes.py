@@ -44,6 +44,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .config import Settings
+from .enrich import airport, airport_sql
 from .feeder import FeederError, Snapshots, haversine_km
 from .store import connect, set_meta
 
@@ -149,18 +150,45 @@ class Pass:
         return self.max_dist_km - self.min_dist_km <= (LOITER_FAST_SPREAD_KM if fast else LOITER_SPREAD_KM)
 
 
+def _could_hold(r: Any, s: Settings) -> bool:
+    """Civil (not military by flag or pattern), not a helicopter, and not a flight known to have begun here
+    (HCCZZ, 7 Dec: a light aircraft from SEQM circling isn't waiting to land)."""
+    local = (s.airport_icao and airport(r["origin"], s) == s.airport_icao
+             and airport(r["destination"], s) != s.airport_icao)
+    return (s.arrivals_enabled and not r["military"] and not s.military_match(r["callsign"], r["reg"])
+            and r["category"] != ROTORCRAFT and not local)
+
+
 def holding(r: Any, s: Settings) -> bool:
-    """A `loitering` pass that was really HOLDING to land: civil (not military by flag or pattern), not a
-    helicopter, and fast at some point. `r` is a passes row (or anything indexable the same way)."""
-    return (s.arrivals_enabled and r["outcome"] == "loitering" and not r["military"]
-            and not s.military_match(r["callsign"], r["reg"]) and r["category"] != ROTORCRAFT
-            and (r["max_gs_kt"] or 0) >= HOLD_MIN_KT)
+    """A `loitering` pass that was really HOLDING to land: see `_could_hold`, and fast at some point.
+    `r` is a passes row."""
+    return r["outcome"] == "loitering" and (r["max_gs_kt"] or 0) >= HOLD_MIN_KT and _could_hold(r, s)
 
 
-def holding_sql(military_sql: str) -> str:
-    """The same rule as `holding`, for SQL over `passes` (`military_sql` must be a boolean expression)."""
-    return (f"(outcome = 'loitering' AND NOT COALESCE({military_sql}, 0) AND COALESCE(category, '') <> "
-            f"'{ROTORCRAFT}' AND COALESCE(max_gs_kt, 0) >= {HOLD_MIN_KT})")
+def held(r: Any, s: Settings) -> bool:
+    """An arrival that circled twice or more first. The caller checks that it IS an arrival (corrected).
+    Speed only rules out when known: it wasn't recorded before November 2026."""
+    return ((r["turn_deg"] or 0) >= HELD_TURN_DEG and (r["max_gs_kt"] is None or r["max_gs_kt"] >= HOLD_MIN_KT)
+            and _could_hold(r, s))
+
+
+def _could_hold_sql(s: Settings, military_sql: str) -> str:
+    here = ""
+    if s.airport_icao and s.airport_icao.isalnum():
+        o, d = airport_sql("origin", s), airport_sql("destination", s)
+        here = f" AND NOT (COALESCE({o}, '') = '{s.airport_icao}' AND COALESCE({d}, '') <> '{s.airport_icao}')"
+    return f"NOT COALESCE({military_sql}, 0) AND COALESCE(category, '') <> '{ROTORCRAFT}'{here}"
+
+
+def holding_sql(s: Settings, military_sql: str) -> str:
+    """`holding`, for SQL over `passes` (`military_sql` must be a boolean expression)."""
+    return f"(outcome = 'loitering' AND COALESCE(max_gs_kt, 0) >= {HOLD_MIN_KT} AND {_could_hold_sql(s, military_sql)})"
+
+
+def held_sql(s: Settings, military_sql: str) -> str:
+    """`held`, for SQL over `passes`."""
+    return (f"(turn_deg >= {HELD_TURN_DEG} AND COALESCE(max_gs_kt, {HOLD_MIN_KT}) >= {HOLD_MIN_KT} "
+            f"AND {_could_hold_sql(s, military_sql)})")
 
 
 _COLS = [f.name for f in fields(Pass) if f.name != "id"]

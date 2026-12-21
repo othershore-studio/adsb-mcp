@@ -140,9 +140,10 @@ and public). The star query: *"¿qué avión es ese?"*
   43-min pass ended in light rain. Wind shear (`WS R36`) counts as bad weather, just below a thunderstorm
   (measured: LNE1396, 11 Nov, went around on a clear, calm day, 18 min after a special wind shear report).
 - **`holding` is read on the stored `loitering`, never written** (`passes.holding` / `holding_sql`, one rule
-  for SQL and Python): not military (flag or pattern), not a helicopter, ≥ 150 kt at some point. Measured
+  for SQL and Python): not military (flag or pattern), not a helicopter, not a
+  flight known to have begun here, ≥ 150 kt at some point (unknown speed is fine for `held`). Measured
   2026-12-20: 14 of 35 loitering passes were airliners / business jets circling to land, half of them in
-  thunderstorms or fog; the rule separated all 14 from helicopters, patrols and IGM628's survey flights.
+  thunderstorms or fog; the rule separated all 14 (live 2026-12-21, plus 27 held arrivals) from helicopters, patrols and IGM628's survey flights.
   Arrivals that turned ≥ 720° carry `held` (normal arrivals reach ~600°; ABX6011 turned 2,739°), and
   `outcome="holding"` lists both. Many holds probably landed below coverage, but nothing claims they did.
   Not checked against the published holding fixes (VORs): that needs the approach charts.

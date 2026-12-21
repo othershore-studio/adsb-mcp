@@ -23,7 +23,7 @@ from mcp.types import TextContent, ToolAnnotations
 
 from .config import Settings
 from .feeder import FeederClient, FeederError, Snapshots, bearing_deg, haversine_km
-from .passes import HELD_TURN_DEG, ROTORCRAFT, holding, holding_sql
+from .passes import ROTORCRAFT, held, held_sql, holding, holding_sql
 from .enrich import airport, airport_sql, enrichment_status, lookup_state, usual_route
 from .schedule import CREDIT as SCHEDULE_CREDIT, schedule_status, scheduled_route
 from .store import get_meta
@@ -180,7 +180,7 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
         return outcome
 
     def _corrected_sql() -> str:
-        hold = f"WHEN {holding_sql(_military_sql())} THEN 'holding' " if settings.arrivals_enabled else ""
+        hold = f"WHEN {holding_sql(settings, _military_sql())} THEN 'holding' " if settings.arrivals_enabled else ""
         if not icao:
             return f"(CASE {hold}ELSE outcome END)" if hold else "outcome"
         o, d, a = airport_sql("origin", settings), airport_sql("destination", settings), f"'{icao}'"
@@ -380,7 +380,7 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
         if fixed != r["outcome"]:
             out["outcome_corrected"] = fixed
             out["outcome_basis"] = basis
-        if fixed in ("arrival", "arrival_presumed") and (r["turn_deg"] or 0) >= HELD_TURN_DEG:
+        if fixed in ("arrival", "arrival_presumed") and held(r, settings):
             out["held"] = True
         return out
 
@@ -510,7 +510,7 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
             oc = _corrected_sql()
             if outcome == "holding":
                 terms.append(f"({oc} = 'holding' OR ({oc} IN ('arrival', 'arrival_presumed') "
-                             f"AND turn_deg >= {HELD_TURN_DEG}))")
+                             f"AND {held_sql(settings, _military_sql())}))")
             elif outcome == "diverted":
                 terms.append(f"{oc} IN ('go_around', 'holding')")
             elif outcome:        # the corrected value, as traffic_stats counts it

@@ -347,20 +347,29 @@ def test_circling_airliners_are_holding_helicopters_and_patrols_are_loitering(se
     _stored(s, "e847fe", "ARPIA", "loitering", t, 120, turn_deg=11320, max_gs_kt=160, category="A1")   # pattern
     _stored(s, "a36110", "ABX6011", "arrival_presumed", t, 59, turn_deg=2739)               # held, then landed
     _stored(s, "aba800", "GTI8050", "arrival_presumed", t, 14, turn_deg=325)                 # a normal big turn
+    # Seen live 2026-12-21: marked by the first version of the rule, wrongly.
+    _stored(s, "e840a4", "HCCVK", "arrival_presumed", t, 5, turn_deg=810, max_gs_kt=102, type="B505", category="A7")
+    _stored(s, "e84805", "FAE640", "arrival_presumed", t, 144, turn_deg=4485, max_gs_kt=None, military=1)
+    _stored(s, "e840e9", "HCCZZ", "loitering", t, 5, turn_deg=360, max_gs_kt=193, category="A1",
+            origin="SEQM", route_source="opensky")                                           # took off from here
+    _stored(s, "e840e9", "HCCZZ", "overflight", t + 5400, 5)
+    _stored(s, "c0ffee", "AVA159", "arrival_presumed", t, 28, turn_deg=958, max_gs_kt=None)  # speed not recorded yet
     srv = lambda name, args: json.loads(asyncio.run(build_server(s).call_tool(name, args)).content[-1].text)
     held = srv("aircraft_history", {"outcome": "holding"})
     by = {p["callsign"]: p for p in held["passes"]}
-    assert set(by) == {"KLM755", "GLG1791", "ABX6011"}
+    assert set(by) == {"KLM755", "GLG1791", "ABX6011", "AVA159"}
     assert by["KLM755"]["outcome_corrected"] == "holding" and by["KLM755"]["outcome"] == "loitering"   # stored kept
     assert "not a helicopter" in by["GLG1791"]["outcome_basis"]
     assert by["ABX6011"]["held"] is True and "outcome_corrected" not in by["ABX6011"]
     assert by["GLG1791"]["diverted"] is True and "diverted" not in by["KLM755"]       # a departure isn't a return
     assert [p["callsign"] for p in srv("aircraft_history", {"outcome": "diverted"})["passes"]] == ["GLG1791"]
     assert {p["callsign"] for p in srv("aircraft_history", {"outcome": "loitering"})["passes"]} == {
-        "HCCZM", "IGM628", "ARPIA"}
+        "HCCZM", "IGM628", "ARPIA", "HCCZZ"}
+    for q in ("HCCVK", "FAE640"):
+        assert "held" not in srv("aircraft_history", {"query": q})["passes"][0]
     assert "held" not in srv("aircraft_history", {"query": "GTI8050"})["passes"][0]
     counts = {r["outcome"]: r["passes"] for r in srv("traffic_stats", {"group_by": "outcome"})["rows"]}
-    assert counts["holding"] == 2 and counts["loitering"] == 3
+    assert counts["holding"] == 2 and counts["loitering"] == 4
 
 
 def test_straight_flight_with_track_jitter_does_not_turn(settings):
