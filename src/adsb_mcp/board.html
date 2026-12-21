@@ -90,7 +90,7 @@
   .st-approaching { color: var(--text); }
   .st-arrival_presumed { color: var(--info); }
   .st-landed, .st-departing, .st-arrival, .st-departure { color: var(--ok); }
-  .st-go_around { color: var(--warn); }
+  .st-go_around, .st-holding { color: var(--warn); }
   .st-overflight, .st-arrival_presumed-done { color: var(--label); }
   tr.emergency td { background: #3a1214; color: var(--bad); animation: blink 1.2s steps(2) infinite; }
   .up { color: var(--ok); } .down { color: var(--info); }
@@ -150,7 +150,7 @@
           stale: "Stale", offline: "Offline", min: "min",
           st: { approaching: "On approach", arrival_presumed: "Landing", landed: "Landed", departing: "Departing" },
           out: { arrival: "Landed", arrival_presumed: "Landed", go_around: "Go-around", departure: "Departed",
-                 overflight: "Overflew" },
+                 overflight: "Overflew", holding: "Held", loitering: "Circled" },
           foot: "Local ADS-B receiver", rad: "radius" },
     es: { arr: "Llegadas", dep: "Salidas", ovh: "Sobrevolando", rec: "Recientes",
           flight: "Vuelo", type: "Tipo", status: "Estado", alt: "Alt", dist: "Dist", eta: "ETA", vs: "V/S",
@@ -158,7 +158,7 @@
           stale: "Desactualizado", offline: "Sin conexión", min: "min",
           st: { approaching: "En aproximación", arrival_presumed: "Aterrizando", landed: "Aterrizó", departing: "Despegando" },
           out: { arrival: "Aterrizó", arrival_presumed: "Aterrizó", go_around: "Motor y al aire", departure: "Despegó",
-                 overflight: "Sobrevoló" },
+                 overflight: "Sobrevoló", holding: "En espera", loitering: "Circuló" },
           foot: "Receptor ADS-B local", rad: "radio" },
   }[LANG];
   document.documentElement.lang = LANG;

@@ -28,7 +28,7 @@ from .enrich import airport, usual_route
 from .schedule import CREDIT as SCHEDULE_CREDIT, scheduled_route
 from .weather import CREDIT as WEATHER_CREDIT, describe, weather_at
 from .feeder import FeederError, Snapshots, bearing_deg, haversine_km
-from .passes import LANDED_KM, airport_frame, climbing_out, fresh_position, on_approach
+from .passes import LANDED_KM, airport_frame, climbing_out, fresh_position, holding, on_approach
 
 BOARD_MAX_AGE_S = 5          # displays polling every few seconds share one snapshot at least this long
 OVERHEAD_MAX = 12
@@ -178,7 +178,7 @@ def build_board(settings: Settings, snap: dict[str, Any], conn: sqlite3.Connecti
         for r in conn.execute("SELECT * FROM passes WHERE open = 0 AND last_seen >= ? ORDER BY last_seen DESC LIMIT ?",
                               (now - RECENT_WINDOW_S, RECENT_MAX)):
             recent.append({"hex": r["hex"], "callsign": r["callsign"], "type": r["type"], "registration": r["reg"],
-                           "outcome": r["outcome"], "go_arounds": r["go_arounds"],
+                           "outcome": "holding" if holding(r, settings) else r["outcome"], "go_arounds": r["go_arounds"],
                            "origin": airport(r["origin"], settings),
                            "destination": airport(r["destination"], settings),
                            "time": local(r["landed_at"] or r["last_seen"]), "min_alt_ft": r["min_alt_ft"]})

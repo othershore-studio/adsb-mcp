@@ -7,6 +7,7 @@ an `httpx.MockTransport` feeder that can be switched off."""
 import asyncio
 import json
 import math
+import time
 
 import httpx
 import pytest
@@ -319,6 +320,47 @@ def test_training_circles_are_loitering_not_go_arounds(settings):
     run(tr, snap(1000 + 15 * 30 + 200))
     (r,) = rows(settings)
     assert r["turn_deg"] >= 720 and r["outcome"] == "loitering" and r["go_arounds"] == 0
+
+
+def _stored(s, hx, callsign, outcome, start, minutes, **kw):
+    """A closed pass written straight into the store, with the fields the holding rule reads."""
+    row = {"hex": hx, "callsign": callsign, "reg": None, "type": "B789", "category": "A5", "first_seen": start,
+           "last_seen": start + 60 * minutes, "last_in_zone": start + 60 * minutes, "points": 40, "open": 0,
+           "reference": "site", "outcome": outcome, "turn_deg": 0, "max_gs_kt": 300, "military": 0, **kw}
+    conn = connect(s.db_path)
+    conn.execute(f"INSERT INTO passes ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+    conn.commit()
+
+
+def test_circling_airliners_are_holding_helicopters_and_patrols_are_loitering(settings, monkeypatch):
+    # Shapes measured 2026-12-20: of 35 loitering passes, the civil fixed-wing ones at speed were holding.
+    monkeypatch.setenv("ADSB_MILITARY_PATTERNS", "ARPIA*")
+    s = Settings()
+    t = time.time() - 86400
+    _stored(s, "4851b1", "KLM755", "loitering", t, 18, turn_deg=577, max_gs_kt=367)          # then landed
+    _stored(s, "4851b1", "KLM755", "departure", t + 7200, 3)                                  # ...and left
+    _stored(s, "aa7f65", "GLG1791", "loitering", t, 24, turn_deg=1009, max_gs_kt=333, type="A20N", category="A3")
+    _stored(s, "aa7f65", "GLG1791", "arrival_presumed", t + 8600, 9)                         # back 2 h later
+    _stored(s, "e840d3", "HCCZM", "loitering", t, 26, turn_deg=1684, max_gs_kt=122, type="B407", category="A7")
+    _stored(s, "e8493f", "IGM628", "loitering", t, 54, turn_deg=2185, max_gs_kt=324, type="C550",
+            category="A2", military=1)                                                       # survey flight
+    _stored(s, "e847fe", "ARPIA", "loitering", t, 120, turn_deg=11320, max_gs_kt=160, category="A1")   # pattern
+    _stored(s, "a36110", "ABX6011", "arrival_presumed", t, 59, turn_deg=2739)               # held, then landed
+    _stored(s, "aba800", "GTI8050", "arrival_presumed", t, 14, turn_deg=325)                 # a normal big turn
+    srv = lambda name, args: json.loads(asyncio.run(build_server(s).call_tool(name, args)).content[-1].text)
+    held = srv("aircraft_history", {"outcome": "holding"})
+    by = {p["callsign"]: p for p in held["passes"]}
+    assert set(by) == {"KLM755", "GLG1791", "ABX6011"}
+    assert by["KLM755"]["outcome_corrected"] == "holding" and by["KLM755"]["outcome"] == "loitering"   # stored kept
+    assert "not a helicopter" in by["GLG1791"]["outcome_basis"]
+    assert by["ABX6011"]["held"] is True and "outcome_corrected" not in by["ABX6011"]
+    assert by["GLG1791"]["diverted"] is True and "diverted" not in by["KLM755"]       # a departure isn't a return
+    assert [p["callsign"] for p in srv("aircraft_history", {"outcome": "diverted"})["passes"]] == ["GLG1791"]
+    assert {p["callsign"] for p in srv("aircraft_history", {"outcome": "loitering"})["passes"]} == {
+        "HCCZM", "IGM628", "ARPIA"}
+    assert "held" not in srv("aircraft_history", {"query": "GTI8050"})["passes"][0]
+    counts = {r["outcome"]: r["passes"] for r in srv("traffic_stats", {"group_by": "outcome"})["rows"]}
+    assert counts["holding"] == 2 and counts["loitering"] == 3
 
 
 def test_straight_flight_with_track_jitter_does_not_turn(settings):

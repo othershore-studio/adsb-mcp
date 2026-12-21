@@ -23,6 +23,7 @@ from mcp.types import TextContent, ToolAnnotations
 
 from .config import Settings
 from .feeder import FeederClient, FeederError, Snapshots, bearing_deg, haversine_km
+from .passes import HELD_TURN_DEG, ROTORCRAFT, holding, holding_sql
 from .enrich import airport, airport_sql, enrichment_status, lookup_state, usual_route
 from .schedule import CREDIT as SCHEDULE_CREDIT, schedule_status, scheduled_route
 from .store import get_meta
@@ -44,7 +45,9 @@ that it's local ADS-B. Altitudes are feet, speed knots, track/bearing degrees.
 A PASS is one visit of an aircraft through the receiver's area (one row, not one per poll). With an airport
 configured each pass has an outcome: arrival (seen landing), arrival_presumed (lost on approach — coverage
 usually ends before the runway), go_around, departure or overflight; go_arounds counts missed approaches.
-`diverted` on a go_around means the same flight came back hours later, so it probably landed elsewhere.
+`holding`: an airliner or business jet circled near the airport, waiting to land (loitering is helicopters,
+patrols, training, survey); `held` on an arrival means it held before landing. `diverted` on a go_around or
+holding pass means the same flight came back hours later, so it probably landed elsewhere.
 `weather` (when enabled) is the airport's worst METAR report during the pass: how it was, not a cause by itself.
 Three different "most common" questions: airframe (hex/registration — the physical aircraft), callsign
 (the route/service), type (the model).
@@ -65,7 +68,6 @@ or "error" (the receiver is unreachable — `kind`+`detail`; not something a rew
 
 GROUP_BY = ("airframe", "callsign", "type", "category", "outcome", "route", "hour")
 ONLY = ("military", "rotorcraft")
-ROTORCRAFT = "A7"            # ADS-B emitter category for helicopters
 
 # "Approximate location" for aircraft_overhead (ADSB_EXACT_LOCATION off): enough for "about 12 km to the
 # south", too coarse for one result to pinpoint the site. 2 decimals ≈ 1.1 km.
@@ -91,7 +93,8 @@ _GROUP_SQL = {
 }
 # A usual route is "reliable" enough to flag a pass that differs from it.
 RELIABLE_SEEN, RELIABLE_SHARE = 3, 0.6
-OUTCOMES = ("arrival", "arrival_presumed", "departure", "overflight", "go_around", "loitering")
+OUTCOMES = ("arrival", "arrival_presumed", "departure", "overflight", "go_around", "holding", "loitering")
+HOLD_BASIS = "civil fixed-wing aircraft circling at speed (not military, not a helicopter)"
 # A go-around whose flight (same airframe, same callsign) comes back this much later went somewhere in between.
 # Measured: AAL833 (2 h 47) and CMP159 (1 h 57) did; a plain second approach is back within 12-38 min.
 DIVERTED_MIN_S, DIVERTED_MAX_S = 3600, 6 * 3600
@@ -177,12 +180,13 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
         return outcome
 
     def _corrected_sql() -> str:
+        hold = f"WHEN {holding_sql(_military_sql())} THEN 'holding' " if settings.arrivals_enabled else ""
         if not icao:
-            return "outcome"
+            return f"(CASE {hold}ELSE outcome END)" if hold else "outcome"
         o, d, a = airport_sql("origin", settings), airport_sql("destination", settings), f"'{icao}'"
         base = "outcome = 'overflight' AND route_source = 'opensky'"
         either = "outcome IN ('overflight', 'go_around') AND route_source = 'opensky'"
-        return (f"(CASE WHEN {base} AND {d} = {a} AND ({o} IS NULL OR {o} <> {a}) THEN 'arrival_presumed' "
+        return (f"(CASE {hold}WHEN {base} AND {d} = {a} AND ({o} IS NULL OR {o} <> {a}) THEN 'arrival_presumed' "
                 f"WHEN {either} AND {o} = {a} AND ({d} IS NULL OR {d} <> {a}) THEN 'departure' ELSE outcome END)")
 
     def _weather(w: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -191,7 +195,7 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
         return {"summary": describe(w), "observed": _local(w["observed_at"]), "raw": w["raw"]}
 
     def _returned_at(conn: sqlite3.Connection, r: sqlite3.Row) -> float | None:
-        """When a flight that went around came back hours later (a probable diversion), else None."""
+        """When a flight that went around or held came back hours later (a probable diversion), else None."""
         return conn.execute("SELECT MIN(back.first_seen) " + _RETURNED.format(hex="?", callsign="?", last="?"),
                             (r["hex"], r["callsign"], r["last_seen"], r["last_seen"])).fetchone()[0]
 
@@ -370,9 +374,14 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
         out: dict[str, Any] = {"route_gap_min": None if r["route_gap_s"] is None else round(r["route_gap_s"] / 60)}
         fixed = _corrected(r["outcome"], airport(r["origin"], settings), airport(r["destination"], settings),
                            r["route_source"] == "opensky")
+        basis = "opensky route"
+        if holding(r, settings):
+            fixed, basis = "holding", HOLD_BASIS
         if fixed != r["outcome"]:
             out["outcome_corrected"] = fixed
-            out["outcome_basis"] = "opensky route"
+            out["outcome_basis"] = basis
+        if fixed in ("arrival", "arrival_presumed") and (r["turn_deg"] or 0) >= HELD_TURN_DEG:
+            out["held"] = True
         return out
 
     def _route_fields(r: sqlite3.Row) -> dict[str, Any]:
@@ -396,7 +405,7 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
         Args:
             group_by: airframe (hex/registration — the physical aircraft), callsign (the route/service),
                 type (the model), category (ADS-B emitter category; A7 = helicopter), outcome (arrival /
-                arrival_presumed / loitering / go_around / departure / overflight), route (origin-destination
+                arrival_presumed / holding / loitering / go_around / departure / overflight), route (origin-destination
                 airports, ICAO; needs enrichment), or hour (local hour of day).
             only: "" (all, default), "military" (military / state aircraft) or "rotorcraft" (helicopters).
             since_days: window, in days back from now (default 30).
@@ -456,7 +465,8 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
                                "after a pass")
             if group_by == "outcome" and settings.arrivals_enabled:
                 out["note"] = ("outcomes include corrections from OpenSky routes: an overflight whose route began / "
-                               "ended at the airport counts as departure / arrival_presumed")
+                               "ended at the airport counts as departure / arrival_presumed; circling airliners and "
+                               "business jets count as holding, not loitering")
             if group_by == "outcome" and not settings.arrivals_enabled:
                 out["note"] = "outcomes need ADSB_AIRPORT_LAT/LON + ADSB_AIRPORT_ELEV_FT; without them they are null."
             if not total["n"]:
@@ -478,8 +488,8 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
                 when outcome is given.
             limit: passes returned (default 20, max 200).
             outcome: only passes with this outcome: arrival, arrival_presumed, departure, overflight,
-                go_around, loitering, or diverted: a go-around whose flight came back hours later
-                (default "" = any).
+                go_around, holding (circled waiting to land, incl. arrivals that held first), loitering, or
+                diverted: a go-around or hold whose flight came back hours later (default "" = any).
         """
         q = query.strip().lower()
         if outcome and outcome not in (*OUTCOMES, "diverted"):
@@ -497,9 +507,15 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
             if q:
                 terms.append("(" + " OR ".join(f"lower({c}) LIKE ? ESCAPE '\\'" for c in ("hex", "callsign", "reg")) + ")")
                 args = (like, like, like)
-            if outcome:          # the corrected value, as traffic_stats counts it
-                terms.append(f"{_corrected_sql()} = ?")
-                args = (*args, "go_around" if outcome == "diverted" else outcome)
+            oc = _corrected_sql()
+            if outcome == "holding":
+                terms.append(f"({oc} = 'holding' OR ({oc} IN ('arrival', 'arrival_presumed') "
+                             f"AND turn_deg >= {HELD_TURN_DEG}))")
+            elif outcome == "diverted":
+                terms.append(f"{oc} IN ('go_around', 'holding')")
+            elif outcome:        # the corrected value, as traffic_stats counts it
+                terms.append(f"{oc} = ?")
+                args = (*args, outcome)
             if outcome == "diverted":
                 terms.append("EXISTS (SELECT 1 " + _RETURNED.format(
                     hex="passes.hex", callsign="passes.callsign", last="passes.last_seen") + ")")
@@ -513,7 +529,7 @@ def build_server(settings: Settings, snapshots: Snapshots | None = None) -> MCPS
             for r in conn.execute(f"SELECT * FROM passes WHERE {where} ORDER BY first_seen DESC LIMIT ?",
                                   (*args, limit)).fetchall():
                 p = _pass_row(r)
-                if p.get("outcome_corrected", p["outcome"]) == "go_around" and (back := _returned_at(conn, r)):
+                if p.get("outcome_corrected", p["outcome"]) in ("go_around", "holding") and (back := _returned_at(conn, r)):
                     p["diverted"], p["returned_at"] = True, _local(back)
                 if w := _weather(weather_during(conn, settings, r["first_seen"], r["last_seen"])):
                     p["weather"] = w

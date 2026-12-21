@@ -76,7 +76,9 @@ With the airport elevation set, each pass also gets an **outcome**: `arrival` (s
 heuristics are simple and documented in [`passes.py`](src/adsb_mcp/passes.py).
 
 A pass that **circles** — heading changes of 360° or more while staying within about 15 km — is recorded
-as `loitering` (patrols, training, survey flights), and its climbs and descents don't count as go-arounds.
+as `loitering` (patrols, training, survey flights), and its climbs and descents don't count as go-arounds. A circling
+airliner or business jet (not military, not a helicopter, ≥ 150 kt) reads as `holding` instead: waiting to
+land. An arrival that circled twice or more first is marked `held`.
 Every pass also carries its ADS-B category (`rotorcraft: true` for helicopters) and a `military` flag
 (readsb's database flag, or a match in `ADSB_MILITARY_PATTERNS`). `traffic_stats` can group by `category`
 and narrow to `only="military"` or `only="rotorcraft"`.
@@ -137,7 +139,7 @@ raw ("heavy thunderstorm with rain, wind 190° 10 kt, visibility 8 km…"); `air
 show the current one. It's the weather **at the airport**, which can differ from yours, and it isn't for
 flight planning.
 
-A go-around whose flight comes back one to six hours later, same aircraft and callsign, is marked `diverted`:
+A go-around or hold whose flight comes back one to six hours later, same aircraft and callsign, is marked `diverted`:
 it probably landed somewhere else in between. `aircraft_history(outcome="diverted")` lists them. This doesn't
 need the weather.
 

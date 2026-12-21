@@ -61,8 +61,23 @@ aliases (SEHI / SEAS), and distinct lookup states. Still open:
 - **Built: diversions.** AAL833 and CMP159 were gone for hours under the same callsign, so they probably landed
   elsewhere and returned. Such a go-around now carries `diverted` + `returned_at`. Not covered: a flight that
   holds and leaves without trying to land, or one that returns under another callsign.
-- **Idea: split holding from loitering.** Airliners circling at 19,000+ ft (UAE9913, GTI8050, GTI038) are
-  waiting to land; they share `loitering` with helicopters and patrols. Altitude and category separate them.
+- **MEASURED 2026-12-20: holding vs loitering.** 14 of the 35 `loitering` passes are civil fixed-wing aircraft
+  circling to land (12 airliners, 2 business jets); the other 21 are helicopters, military / police (ARPIA,
+  FAE, AEE) and IGM628's survey flights. Rule that separates them: **not military, not rotorcraft, max ≥ 150 kt**
+  → 14 of 14 right; one unclear (HCCZZ, A1, 193 kt, a 6-min 360° near the city).
+  - 7 of the 14 held in bad weather at the airport (5 thunderstorms, 2 fog mornings: GLG1603 and LNE613,
+    28 Nov, visibility 500 m).
+  - 9 of the 14 got down to approach height (≤ ~10,400 ft) and probably LANDED, but read as loitering because the
+    last reading wasn't "on approach". KLM755 (20 Dec) held 18 min, then left as a departure 2 h later.
+  - 5 stayed high (16,750–26,850 ft) and left. GLG1791 (20 Dec) held 24 min and came back 2 h later: a hold
+    that ended in a diversion, the case `diverted` doesn't cover.
+  - `loitering` also switches off go-around counting, so a held airliner's go-around would be missed.
+  - Holds inside presumed arrivals are rarer: in the latest 200, normal turning reaches 600° (median 78°;
+    heavy jets from the south turn 300–360°); none reached 720°. ABX6011 (30 Oct, 2,739°) would.
+  - **BUILT 2026-12-21:** outcome `holding` read on the stored `loitering` with the rule above (nothing
+    rewritten); `held: true` on arrivals that turned ≥ 720°; a hold whose flight returned 1–6 h later gets
+    `diverted`. Still open: check holds against the published holding fixes. Daniel: holds are usually
+    flown near a VOR; the inference looks right, but the approach charts are needed to confirm it.
 - The schedule can be stale: LNE1444 is listed SEGU-SKBO but 39 of 45 matched passes ended at SEQM.
 - FAE452 transmits hex `800000` (India's range, probably a misconfigured transponder): OpenSky lookups by
   that hex could return someone else's flights.

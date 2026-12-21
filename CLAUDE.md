@@ -139,9 +139,16 @@ and public). The star query: *"¿qué avión es ese?"*
   A pass shows its WORST report, not the nearest: CMP159 (30 Oct) went around in a heavy thunderstorm, and its
   43-min pass ended in light rain. Wind shear (`WS R36`) counts as bad weather, just below a thunderstorm
   (measured: LNE1396, 11 Nov, went around on a clear, calm day, 18 min after a special wind shear report).
-- **`diverted` is a flag on a go-around, not an outcome**, derived on read: same airframe + callsign back 1–6 h
+- **`holding` is read on the stored `loitering`, never written** (`passes.holding` / `holding_sql`, one rule
+  for SQL and Python): not military (flag or pattern), not a helicopter, ≥ 150 kt at some point. Measured
+  2026-12-20: 14 of 35 loitering passes were airliners / business jets circling to land, half of them in
+  thunderstorms or fog; the rule separated all 14 from helicopters, patrols and IGM628's survey flights.
+  Arrivals that turned ≥ 720° carry `held` (normal arrivals reach ~600°; ABX6011 turned 2,739°), and
+  `outcome="holding"` lists both. Many holds probably landed below coverage, but nothing claims they did.
+  Not checked against the published holding fixes (VORs): that needs the approach charts.
+- **`diverted` is a flag on a go-around or hold, not an outcome**, derived on read: same airframe + callsign back 1–6 h
   later (measured: AAL833 2 h 47, CMP159 1 h 57; plain second approaches return in 12–38 min). It stays
-  counted as a go-around; `aircraft_history(outcome="diverted")` filters for it.
+  counted as what it was; `aircraft_history(outcome="diverted")` filters for it.
 - **Two route sources, labelled, never merged**: OpenSky = what was FLOWN (observed, next day);
   VRS standing data = what's PLANNED (live; CC0, crowd-sourced, via adsb.lol's GitHub Pages mirror —
   adsb.lol's own `routeset` API returned empty bodies, and its repo is archived). `scheduled_route` sits

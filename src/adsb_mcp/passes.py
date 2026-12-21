@@ -67,6 +67,12 @@ LOITER_FAST_SPREAD_KM = 40
 TURN_MIN_STEP_DEG = 2       # heading jitter below this between snapshots isn't a turn
 TURN_MIN_GS_KT = 20         # a near-hovering helicopter's track is noise
 DEPARTURE_CLIMB_FPM = 300
+ROTORCRAFT = "A7"           # ADS-B emitter category for helicopters
+# Read on the stored outcome (nothing rewritten). Measured 2026-12-20: 14 of 35 `loitering` passes were
+# airliners / business jets circling to land (7 in thunderstorms or fog); this rule picked all 14 out of the
+# helicopters, patrols and survey flights. Normal arrivals turned at most 602° (latest 200; median 78°).
+HOLD_MIN_KT = 150           # holding is flown by fixed-wing traffic at speed
+HELD_TURN_DEG = 720         # two full circles before an arrival: it held first
 
 
 # --- airport geometry, shared by the recorder and the board ---------------------------------------------
@@ -141,6 +147,20 @@ class Pass:
             return False
         fast = self.max_gs_kt is not None and self.max_gs_kt >= LOITER_FAST_KT
         return self.max_dist_km - self.min_dist_km <= (LOITER_FAST_SPREAD_KM if fast else LOITER_SPREAD_KM)
+
+
+def holding(r: Any, s: Settings) -> bool:
+    """A `loitering` pass that was really HOLDING to land: civil (not military by flag or pattern), not a
+    helicopter, and fast at some point. `r` is a passes row (or anything indexable the same way)."""
+    return (s.arrivals_enabled and r["outcome"] == "loitering" and not r["military"]
+            and not s.military_match(r["callsign"], r["reg"]) and r["category"] != ROTORCRAFT
+            and (r["max_gs_kt"] or 0) >= HOLD_MIN_KT)
+
+
+def holding_sql(military_sql: str) -> str:
+    """The same rule as `holding`, for SQL over `passes` (`military_sql` must be a boolean expression)."""
+    return (f"(outcome = 'loitering' AND NOT COALESCE({military_sql}, 0) AND COALESCE(category, '') <> "
+            f"'{ROTORCRAFT}' AND COALESCE(max_gs_kt, 0) >= {HOLD_MIN_KT})")
 
 
 _COLS = [f.name for f in fields(Pass) if f.name != "id"]
